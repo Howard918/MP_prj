@@ -11,8 +11,9 @@ class PracticeReport {
   final DateTime dateTime;
   final int score;
   final String feedback;
-  String? adminComment; // 관리자가 추가 작성한 피드백 코멘트
+  String? adminComment;
   final List<ChatMessage> dialogueHistory;
+  final List<ActionItemEvaluation> actionItems; // 필수 대응 조치별 완수 여부 평가 리스트
 
   PracticeReport({
     required this.id,
@@ -26,6 +27,7 @@ class PracticeReport {
     required this.feedback,
     this.adminComment,
     required this.dialogueHistory,
+    this.actionItems = const [],
   });
 
   static DateTime _parseDateTime(dynamic value) {
@@ -71,6 +73,28 @@ class PracticeReport {
     return [];
   }
 
+  static List<ActionItemEvaluation> _parseActionItems(dynamic raw) {
+    if (raw == null) return [];
+    if (raw is List) {
+      return raw
+          .map((e) {
+            if (e is Map) {
+              return ActionItemEvaluation.fromJson(Map<String, dynamic>.from(e));
+            }
+            return null;
+          })
+          .whereType<ActionItemEvaluation>()
+          .toList();
+    }
+    if (raw is String && raw.trim().isNotEmpty) {
+      try {
+        final decoded = jsonDecode(raw);
+        return _parseActionItems(decoded);
+      } catch (_) {}
+    }
+    return [];
+  }
+
   factory PracticeReport.fromJson(Map<String, dynamic> json) {
     return PracticeReport(
       id: (json['id'] ?? '').toString().trim(),
@@ -84,6 +108,7 @@ class PracticeReport {
       feedback: (json['feedback'] ?? '').toString(),
       adminComment: (json['admin_comment'] ?? json['adminComment']) as String?,
       dialogueHistory: _parseDialogueHistory(json['dialogue_history'] ?? json['dialogueHistory']),
+      actionItems: _parseActionItems(json['action_items'] ?? json['actionItems']),
     );
   }
 
@@ -100,6 +125,7 @@ class PracticeReport {
       'feedback': feedback,
       'adminComment': adminComment,
       'dialogueHistory': dialogueHistory.map((m) => m.toJson()).toList(),
+      'actionItems': actionItems.map((a) => a.toJson()).toList(),
     };
   }
 
@@ -114,6 +140,7 @@ class PracticeReport {
       'feedback': feedback,
       'admin_comment': adminComment,
       'dialogue_history': dialogueHistory.map((m) => m.toJson()).toList(),
+      'action_items': actionItems.map((a) => a.toJson()).toList(),
     };
   }
 }

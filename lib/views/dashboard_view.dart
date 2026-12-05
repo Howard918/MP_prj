@@ -5,6 +5,7 @@ import '../config/api_config.dart';
 import '../models/roleplay_scenario.dart';
 import '../models/user_model.dart';
 import '../models/field_case.dart';
+import '../models/practice_report.dart';
 import '../services/auth_service.dart';
 import '../services/data_service.dart';
 import '../utils/ui_helpers.dart';
@@ -1785,3 +1786,127 @@ class _DashboardState extends ConsumerState<Dashboard> {
     ),
   );
 }
+
+/// ============================================================================
+/// [업무 카테고리별 평균 점수 막대 그래프 위젯] CategoryScoreBarChart
+/// ============================================================================
+class CategoryScoreBarChart extends StatelessWidget {
+  final DataService dataService;
+
+  const CategoryScoreBarChart({required this.dataService, super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final Map<String, List<PracticeReport>> categoryReports = {};
+    for (final report in dataService.practiceReports) {
+      final cat = report.category.trim().isNotEmpty ? report.category.trim() : '고객 서비스';
+      categoryReports.putIfAbsent(cat, () => []).add(report);
+    }
+
+    if (categoryReports.isEmpty) {
+      return const SizedBox.shrink();
+    }
+
+    return Card(
+      elevation: 2,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: Padding(
+        padding: const EdgeInsets.all(18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Row(
+              children: [
+                Icon(Icons.bar_chart_rounded, color: Color(0xff146b59), size: 24),
+                SizedBox(width: 8),
+                Text(
+                  '업무 카테고리별 평균 점수',
+                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            const Text(
+              '카테고리별 훈련 수행 회차와 평균 대처 점수 현황입니다.',
+              style: TextStyle(fontSize: 12, color: Colors.grey),
+            ),
+            const Divider(height: 24),
+
+            for (final entry in categoryReports.entries) ...[
+              _buildCategoryBarItem(context, entry.key, entry.value),
+              const SizedBox(height: 12),
+            ],
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildCategoryBarItem(BuildContext context, String category, List<PracticeReport> reports) {
+    final double avgScore = reports.isEmpty
+        ? 0.0
+        : reports.map((r) => r.score).reduce((a, b) => a + b) / reports.length;
+    final int count = reports.length;
+
+    Color barColor = const Color(0xff146b59);
+    if (avgScore >= 90) {
+      barColor = const Color(0xff146b59);
+    } else if (avgScore >= 80) {
+      barColor = Colors.teal;
+    } else if (avgScore >= 70) {
+      barColor = Colors.orange;
+    } else {
+      barColor = Colors.redAccent;
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Row(
+              children: [
+                Text(
+                  category,
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
+                ),
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade200,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    '$count회 연습',
+                    style: TextStyle(fontSize: 11, color: Colors.grey.shade800),
+                  ),
+                ),
+              ],
+            ),
+            Text(
+              '${avgScore.toStringAsFixed(1)}점',
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 15,
+                color: barColor,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(6),
+          child: LinearProgressIndicator(
+            value: (avgScore.clamp(0, 100)) / 100.0,
+            minHeight: 10,
+            backgroundColor: Colors.grey.shade200,
+            valueColor: AlwaysStoppedAnimation<Color>(barColor),
+          ),
+        ),
+      ],
+    );
+  }
+}
+

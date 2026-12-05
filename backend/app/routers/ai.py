@@ -1,3 +1,27 @@
+"""
+===============================================================================
+[모듈 개요] AI 프록시 및 RAG 기반 매뉴얼 어시스턴트 서비스 라우터 (ai.py)
+===============================================================================
+
+1. 주요 역할 및 아키텍처:
+   - 본 모듈은 클라이언트(Flutter)와 OpenAI API 간의 백엔드 프록시(AI Proxy) 역할을 수행하며,
+     동시에 DOCX 매장 매뉴얼 기반의 RAG(Retrieval-Augmented Generation) 어시스턴트 기능 및
+     OpenAI Function Calling 기반 시나리오 자동 생성 기능을 제공합니다.
+   - 클라이언트에 OpenAI API Key를 노출하지 않고 백엔드 서버에서 보안성을 확보한 상태로 AI API를 호출합니다.
+
+2. 전체 시스템 구조 및 처리 흐름 (Workflow):
+   [클라이언트 요청]
+         │
+         ├─► [섹션 1] /ai/chat : 실시간 아르바이트 응대 상황극 대화 생성 (gpt-4o-mini)
+         │
+         ├─► [섹션 2] /ai/evaluate : 상황극 대화 기록 기반 각 필수 대응 조치 항목별 완수 평가 (gpt-4o-mini)
+         │
+         ├─► [섹션 3] /ai/generate-scenario : OpenAI Function Calling(Tools) 기반 보고 사례 분석 & 시나리오/내부 매뉴얼 자동 세팅
+         │
+         └─► [섹션 4] /ai/search : 매장 매뉴얼 RAG 검색 파이프라인
+===============================================================================
+"""
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel
 from typing import List, Optional
@@ -11,22 +35,36 @@ import zipfile
 import xml.etree.ElementTree as ET
 
 from ..config import settings
-from ..schemas import ChatMessageSchema, SearchRequest, RagResponseSchema
+from ..schemas import ChatMessageSchema, SearchRequest, RagResponseSchema, GenerateScenarioRequest
 from ..security import get_current_user
 from ..models import User
 
 router = APIRouter(prefix="/ai", tags=["AI Proxy"])
 
+
+# =============================================================================
+# [요청/응답 데이터 모델 정의]
+# =============================================================================
+
 class ChatRequest(BaseModel):
+    """실시간 상황극 대화 요청 스키마"""
     messages: List[ChatMessageSchema]
     temperature: Optional[float] = 0.7
 
 class EvaluationRequest(BaseModel):
+    """상황극 평가 요청 스키마"""
     messages: List[ChatMessageSchema]
     criteria: str
 
-# 파이썬 표준 라이브러리(urllib)를 활용한 동기식 OpenAI API 호출 헬퍼
+
+# =============================================================================
+# [공통 헬퍼] OpenAI REST API 동기 호출 함수
+# =============================================================================
+
 def _call_openai_api_sync(url: str, payload: dict, timeout_sec: float = 20.0) -> dict:
+    """
+    파이썬 표준 라이브러리(urllib)를 활용한 동기식 OpenAI REST API 호출 헬퍼 함수
+    """
     api_key = settings.OPENAI_API_KEY.strip()
     if not api_key:
         raise HTTPException(
@@ -55,9 +93,16 @@ def _call_openai_api_sync(url: str, payload: dict, timeout_sec: float = 20.0) ->
             detail=f"OpenAI API 통신 연결 실패: {str(e)}"
         )
 
-# 1. [POST] /ai/chat: 백엔드에서 OpenAI Chat Completions 프록시 호출
+
+# =============================================================================
+# [섹션 1] 상황극 대화 및 평가 API 엔드포인트
+# =============================================================================
+
 @router.post("/chat")
 async def ai_chat(req: ChatRequest, current_user: User = Depends(get_current_user)):
+    """
+    [POST] /ai/chat : 백엔드 OpenAI Chat Completions 프록시 엔드포인트
+    """
     payload = {
         "model": "gpt-4o-mini",
         "response_format": {"type": "json_object"},
@@ -68,26 +113,43 @@ async def ai_chat(req: ChatRequest, current_user: User = Depends(get_current_use
     content_str = result["choices"][0]["message"]["content"]
     return json.loads(content_str)
 
-# 2. [POST] /ai/evaluate: 백엔드에서 상황극 최종 평가 프록시 수행
+
 @router.post("/evaluate")
 async def ai_evaluate(req: EvaluationRequest, current_user: User = Depends(get_current_user)):
+    """
+    [POST] /ai/evaluate : 개별 필수 대응 조치 항목별 완수 여부 정밀 평가 엔드포인트
+    """
     eval_system_prompt = f"""다음은 매장 수습 아르바이트생(user)과 고객(assistant) 간의 대화 기록입니다.
 
-[응대 조치 기준]
+[필수 대응 조치 항목 목록]
 {req.criteria}
 
-위 응대 조치 기준의 [필수] 항목과 [선택] 항목을 엄격히 구분하여 다음과 같이 평가를 진행하세요:
+위 [필수 대응 조치 항목 목록]에 명시된 개별 항목들에 대하여 아르바이트생(user)이 대화 중 실제 이행하였는지 개별 완수 여부를 엄격히 평가해 주세요.
 
-1. **점수 산정 규칙 (필수 항목 기준)**:
-   - 아르바이트생이 [필수] 항목을 **모두 이행**했다면, 최고 점수 구간인 **90~100점**을 반드시 부여하세요.
-   - [필수] 항목 중 하나라도 누락되거나 이행하지 않았다면 감점하세요.
+1. **점수 산정 규칙**:
+   - 아르바이트생이 [필수 대응 조치] 항목들을 **모두 이행(completed: true)**했다면 최고 점수 구간인 **90~100점**을 부여하세요.
+   - 이행하지 못하거나 누락된 항목(completed: false)이 있다면 미이행 항목의 수에 따라 감점하세요.
 
-2. **선택 항목 및 피드백 규칙 (선택 항목 기준)**:
-   - [선택] 항목의 이행 여부는 점수 감점 요인으로 절대 사용하지 마세요.
-   - [선택] 항목은 오직 피드백 코멘트에 '더 훌륭한 응대를 위한 팁' 또는 '추가 조치에 대한 칭찬 코멘트' 형태로만 작성하세요.
+2. **개별 항목별 완료 여부 판정**:
+   - [필수 대응 조치 항목 목록]에 입력된 각 항목을 하나씩 분리하여 "item"으로 설정하고, 완수 여부(completed: true / false) 및 사유(reason)를 상세히 작성하세요.
 
-100점 만점의 점수와 피드백을 아래 JSON 형식으로 반환해 주세요.
-형식: {{"score": 95, "feedback": "[필수 항목 이행] 필수 지침인 정중한 사과와 대체 메뉴 제안을 완벽히 이행하여 최고 점수를 부여합니다. (선택 조언: 고객에게 소요 시간을 미리 안내해 주시면 더욱 만족스러운 응대가 될 것입니다.)"}}"""
+100점 만점의 점수, 종합 피드백, 그리고 각 필수 대응 조치별 완료 여부를 아래 JSON 형식으로 반환해 주세요:
+{{
+  "score": 95,
+  "feedback": "필수 대응 조치들을 대체로 적절히 수행하였습니다.",
+  "action_items": [
+    {{
+      "item": "정중한 사과 및 사유 안내",
+      "completed": true,
+      "reason": "대화 초반에 불만에 대해 정중히 사과함"
+    }},
+    {{
+      "item": "대체 메뉴 제안",
+      "completed": false,
+      "reason": "대체 가능한 메뉴를 제안하지 않음"
+    }}
+  ]
+}}"""
 
     eval_messages = [m.model_dump() for m in req.messages] + [{"role": "system", "content": eval_system_prompt}]
 
@@ -101,11 +163,114 @@ async def ai_evaluate(req: EvaluationRequest, current_user: User = Depends(get_c
     return json.loads(content_str)
 
 
-# -------------------------------------------------------------------------
-# 범용 B2B 단일 사업장 DOCX 매뉴얼 동적 RAG 벡터 저장소 (NLP 키워드 하이브리드 검색)
-# -------------------------------------------------------------------------
+# =============================================================================
+# [섹션 2] OpenAI Function Calling 기반 보고 사례 분석 & 시나리오/내부 매뉴얼 문서 자동 세팅
+# =============================================================================
+
+@router.post("/generate-scenario")
+async def generate_scenario_ai(req: GenerateScenarioRequest, current_user: User = Depends(get_current_user)):
+    """
+    [POST] /ai/generate-scenario : OpenAI Function Calling(Tools) 기반 보고 사례 분석 및 시나리오/내부 매뉴얼 자동 세팅 엔드포인트
+
+    [진행 순서 및 AI Function Call 메커니즘]
+    1. 사용자의 보고 내용/현장 사례 텍스트(req.text) 수신
+    2. OpenAI Tools(Function Calling) 도구 구조체(`generate_scenario_draft`) 정의:
+       - category: 매장 업무 카테고리
+       - title: 상황극 훈련 제목
+       - situation: 수습생과 고객 간 구체적 상황 설명
+       - action_items: 필수 대응 조치 항목 리스트 (최소 3개)
+       - recommended_docs: 상황극과 직접 연관된 내부 매장 매뉴얼 문서 ID 목록 (적합 문서 없으면 빈 배열)
+    3. OpenAI Chat Completions API를 Function Calling으로 호출
+    4. 반환된 tool_calls 내 인자를 파싱하여 정형 시나리오 객체로 반환
+    """
+    tools = [
+        {
+            "type": "function",
+            "function": {
+                "name": "generate_scenario_draft",
+                "description": "보고된 현장 사례나 발생 상황 텍스트를 분석하여 정밀 훈련 시나리오 초안(카테고리, 제목, 상황 설명, 필수 대응 조치 목록, 연관 내부 매장 매뉴얼 문서 목록)을 자동 생성합니다.",
+                "parameters": {
+                    "type": "object",
+                    "properties": {
+                        "category": {
+                            "type": "string",
+                            "enum": ["음료/메뉴", "고객 서비스", "안전/비상대응", "위생/식품안전", "POS/금전정산", "시설/장비관리"],
+                            "description": "가장 적절한 매장 업무 카테고리"
+                        },
+                        "title": {
+                            "type": "string",
+                            "description": "명확하고 간결한 상황극 훈련 제목 (예: '주문 재료 품절 및 변경 안내')"
+                        },
+                        "situation": {
+                            "type": "string",
+                            "description": "수습 알바생과 고객이 처한 구체적이고 현실적인 발생 상황 상세 설명"
+                        },
+                        "action_items": {
+                            "type": "array",
+                            "items": {"type": "string"},
+                            "description": "100점 평가의 기준이 되는 필수 대응 조치 항목 리스트 (최소 3개 이상)"
+                        },
+                        "recommended_docs": {
+                            "type": "array",
+                            "items": {
+                                "type": "string",
+                                "enum": [
+                                    "01_운영총칙",
+                                    "02_근무_및_인사규정",
+                                    "03_개점_및_마감_절차",
+                                    "04_고객응대_및_서비스",
+                                    "05_음료_및_메뉴_제조기준",
+                                    "06_위생_및_식품안전",
+                                    "07_재고_발주_검수",
+                                    "08_금전_pos_정산",
+                                    "09_시설_장비_관리",
+                                    "10_안전_및_비상대응"
+                                ]
+                            },
+                            "description": "상황극과 직접 연관된 매장 내부 매뉴얼 문서 ID 목록 (맞는 문서가 없을 경우 빈 배열 [])"
+                        }
+                    },
+                    "required": ["category", "title", "situation", "action_items", "recommended_docs"]
+                }
+            }
+        }
+    ]
+
+    system_message = "너는 매장 수습 아르바이트생 교육용 상황극 시나리오를 설계하는 전문 컨설턴트야. 보고된 사례나 현장 상황 텍스트를 정밀 분석하여 'generate_scenario_draft' 함수를 호출해 정형화된 시나리오 초안 및 연관 내부 매뉴얼 문서를 추천해줘."
+
+    payload = {
+        "model": "gpt-4o-mini",
+        "messages": [
+            {"role": "system", "content": system_message},
+            {"role": "user", "content": f"다음 보고된 현장 사례/상황을 바탕으로 훈련 시나리오 초안 및 연관 매뉴얼 문서를 구성해줘:\n\n{req.text}"}
+        ],
+        "tools": tools,
+        "tool_choice": {"type": "function", "function": {"name": "generate_scenario_draft"}},
+        "temperature": 0.3
+    }
+
+    result = await asyncio.to_thread(_call_openai_api_sync, "https://api.openai.com/v1/chat/completions", payload, 20.0)
+
+    try:
+        tool_calls = result["choices"][0]["message"]["tool_calls"]
+        args_str = tool_calls[0]["function"]["arguments"]
+        return json.loads(args_str)
+    except Exception as e:
+        content = result["choices"][0]["message"].get("content", "{}")
+        try:
+            return json.loads(content)
+        except Exception:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail=f"AI 시나리오 생성 파싱 실패: {str(e)}"
+            )
+
+
+# =============================================================================
+# [섹션 3] DOCX 매뉴얼 파싱, 청킹 및 RAG 인메모리 벡터 저장소
+# =============================================================================
+
 def extract_docx_paragraphs(docx_path: str) -> List[str]:
-    """.docx 오픈포맷 파일 내의 단락(Paragraph) 텍스트를 파이썬 내장 zipfile로 직접 파싱"""
     paragraphs = []
     try:
         with zipfile.ZipFile(docx_path, 'r') as zf:
@@ -120,11 +285,11 @@ def extract_docx_paragraphs(docx_path: str) -> List[str]:
                         if full_p:
                             paragraphs.append(full_p)
     except Exception as e:
-        print(f"DOCX 텍스트 추출 예외: {e}")
+        print(f"DOCX 텍스트 추출 예외 발생: {e}")
     return paragraphs
 
+
 def load_docs_from_docx_files() -> List[dict]:
-    """backend/doc/ 내의 모든 DOCX 매뉴얼 문서들을 동적으로 스캔 및 RAG 임베딩 데이터셋으로 통합 적재"""
     docs = []
     base_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
     docs_dir = os.path.join(base_dir, "doc")
@@ -181,6 +346,7 @@ def load_docs_from_docx_files() -> List[dict]:
         ]
     return docs
 
+
 class InMemoryVectorStore:
     def __init__(self):
         self.docs = []
@@ -188,7 +354,8 @@ class InMemoryVectorStore:
         self.initialized = False
 
     def initialize(self):
-        if self.initialized: return
+        if self.initialized:
+            return
         self.docs = load_docs_from_docx_files()
 
         payload = {
@@ -200,13 +367,12 @@ class InMemoryVectorStore:
             self.embeddings.append(item["embedding"])
         self.initialized = True
 
-    def search(self, query: str, top_k: int = 4):
+    def search(self, query: str, top_k: int = 4) -> List[dict]:
         self.initialize()
 
         raw_query = query.strip()
         query_terms = [w.strip() for w in raw_query.split() if len(w.strip()) > 0]
 
-        # 💡 NLP AI 쿼리 자연어 확장 & 단발성 키워드 의미 보강
         expanded_query = raw_query
         keyword_expansions = {
             "서비스": "서비스 고객 응대 손님 친절 인사 고객케어 컴플레인 예절 수칙",
@@ -230,7 +396,6 @@ class InMemoryVectorStore:
         result = _call_openai_api_sync("https://api.openai.com/v1/embeddings", payload, 10.0)
         q_emb = result["data"][0]["embedding"]
 
-        # 💡 하이브리드 검색 알고리즘 (70% 벡터 코사인 유사도 + 30% 제목/내용 키워드 매칭 스코어)
         scored_results = []
         for i, doc_emb in enumerate(self.embeddings):
             dot_product = sum(a * b for a, b in zip(q_emb, doc_emb))
@@ -244,9 +409,9 @@ class InMemoryVectorStore:
             keyword_score = 0.0
             for term in query_terms:
                 if term in doc_title:
-                    keyword_score += 0.35  # 제목 키워드 가중치
+                    keyword_score += 0.35
                 if term in doc_content:
-                    keyword_score += 0.15  # 내용 키워드 가중치
+                    keyword_score += 0.15
 
             final_score = (0.7 * cosine_sim) + (0.3 * min(keyword_score, 1.0))
             scored_results.append((final_score, self.docs[i]))
@@ -254,18 +419,21 @@ class InMemoryVectorStore:
         scored_results.sort(key=lambda x: x[0], reverse=True)
         return [doc for score, doc in scored_results[:top_k]]
 
+
 vector_store = InMemoryVectorStore()
 
-# 3. [POST] /ai/search: AI 어시스턴트 RAG 파이프라인 (자연어 NLP 처리 & 동적 매장 매뉴얼)
+
+# =============================================================================
+# [섹션 4] RAG 기반 매뉴얼 AI 어시스턴트 검색 엔드포인트
+# =============================================================================
+
 @router.post("/search", response_model=RagResponseSchema)
 async def ai_search_rag(
     req: SearchRequest,
     current_user: User = Depends(get_current_user)
 ):
-    # 1. Retrieve (하이브리드 NLP 벡터 검색으로 상위 4개 관련 매뉴얼 추출)
     retrieved_docs = await asyncio.to_thread(vector_store.search, req.query, 4)
 
-    # 2. Generate (프롬프트 구성 및 LLM 호출)
     context_str = "\n\n".join([f"[{d['id']}] {d['title']}: {d['content']}" for d in retrieved_docs])
 
     system_prompt = f"""너는 backend/doc/ 매뉴얼을 따르는 매장의 수습 아르바이트생을 돕는 친절하고 유능한 AI 어시스턴트야.
@@ -304,9 +472,6 @@ async def ai_search_rag(
     content_str = result["choices"][0]["message"]["content"]
     res_data = json.loads(content_str)
 
-    # 💡 [핵심 버그 픽스] LLM 환각(Hallucination) 원천 차단:
-    # LLM이 생성한 reference ID/URL을 실제 검색된 retrieved_docs와 100% 매칭하여
-    # 해당 원본 매뉴얼 문서의 정확한 미리보기 URL(/api/docs/preview/{doc_id})로 백엔드가 강제 바인딩합니다.
     doc_map = {d["id"]: d for d in retrieved_docs}
     valid_refs = []
 
@@ -325,7 +490,6 @@ async def ai_search_rag(
 
         if matched_doc:
             chunk_id = matched_doc["id"]
-            # chunk_id 예: 02_근무_및_인사규정_1 -> 02_근무_및_인사규정
             raw_doc_id = chunk_id.rsplit("_", 1)[0] if "_" in chunk_id else chunk_id
 
             valid_refs.append({

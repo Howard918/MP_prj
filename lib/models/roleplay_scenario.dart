@@ -5,21 +5,36 @@ class RoleplayScenario {
     this.industry = '매장 운영',
     required this.title,
     required this.situation,
-    required this.expectedActions,
-    required this.linkedRules,
+    required this.actionItems,
     this.referenceCodes = const [],
     this.isPublished = false,
   });
 
   factory RoleplayScenario.fromJson(Map<String, dynamic> json) {
+    List<String> parsedItems = [];
+    final rawActions = (json['expected_actions'] ?? json['expectedActions'] ?? json['actionItems'] ?? '').toString();
+
+    if (rawActions.isNotEmpty) {
+      parsedItems = rawActions
+          .replaceAll('[필수]', '')
+          .replaceAll('[선택]', '')
+          .split('\n')
+          .map((s) => s.trim())
+          .where((s) => s.isNotEmpty)
+          .toList();
+    }
+
+    if (parsedItems.isEmpty) {
+      parsedItems = ['정중한 사과 및 원인 설명', '고객 요구사항 확인', '대체 조치 및 서비스 안내'];
+    }
+
     return RoleplayScenario(
       id: (json['id'] ?? '').toString(),
       category: (json['category'] ?? '고객 서비스').toString(),
       industry: (json['industry'] ?? '매장 운영').toString(),
       title: (json['title'] ?? '').toString(),
       situation: (json['situation'] ?? '').toString(),
-      expectedActions: (json['expected_actions'] ?? json['expectedActions'] ?? '').toString(),
-      linkedRules: (json['linked_rules'] ?? json['linkedRules'] ?? '').toString(),
+      actionItems: parsedItems,
       referenceCodes: (json['reference_codes'] as List<dynamic>? ?? json['referenceCodes'] as List<dynamic>?)
               ?.map((e) => e.toString())
               .toList() ??
@@ -36,54 +51,23 @@ class RoleplayScenario {
       'title': title,
       'situation': situation,
       'expected_actions': expectedActions,
-      'linked_rules': linkedRules,
       'reference_codes': referenceCodes,
       'is_published': isPublished,
     };
   }
 
-  String get mandatoryActions {
-    if (!expectedActions.contains('[필수]')) {
-      if (expectedActions.contains('[선택]')) {
-        return expectedActions
-            .split('[선택]')
-            .first
-            .replaceAll('[필수]', '')
-            .replaceAll('[선택]', '')
-            .trim();
-      }
-      return expectedActions
-          .replaceAll('[필수]', '')
-          .replaceAll('[선택]', '')
-          .trim();
-    }
+  /// 백엔드 DB 연동 및 호환을 위한 줄바꿈 문자열 반환
+  String get expectedActions => actionItems.join('\n');
 
-    final match = RegExp(
-      r'\[필수\]([\s\S]*?)(?=\[선택\]|$)',
-      multiLine: true,
-    ).firstMatch(expectedActions);
-    final result = match?.group(1)?.trim() ?? expectedActions;
-    return result.replaceAll('[필수]', '').replaceAll('[선택]', '').trim();
-  }
-
-  String get optionalActions {
-    if (!expectedActions.contains('[선택]')) return '';
-
-    final match = RegExp(
-      r'\[선택\]([\s\S]*)$',
-      multiLine: true,
-    ).firstMatch(expectedActions);
-    final result = match?.group(1)?.trim() ?? '';
-    return result.replaceAll('[필수]', '').replaceAll('[선택]', '').trim();
-  }
+  /// 필수 대응 조치 텍스트
+  String get mandatoryActions => actionItems.map((item) => '• $item').join('\n');
 
   final String id;
   String category;
   String industry;
   String title;
   String situation;
-  String expectedActions;
-  String linkedRules;
+  List<String> actionItems;
   List<String> referenceCodes;
   bool isPublished;
 }

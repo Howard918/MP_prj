@@ -293,9 +293,15 @@ class _LoginViewState extends ConsumerState<LoginView> with SingleTickerProvider
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              CircularProgressIndicator(),
-              SizedBox(height: 16),
-              Text('로그인 정보 확인 중...', style: TextStyle(color: Colors.grey)),
+              CircularProgressIndicator(color: Color(0xff146b59)),
+              SizedBox(height: 20),
+              Text('서버 연결 및 로그인 확인 중...', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+              SizedBox(height: 8),
+              Text(
+                '💡 장기간 미사용 후 첫 접속 시,\n무료 클라우드 서버 깨우기로 최대 1분이 소요될 수 있습니다.',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12.5, color: Colors.grey, height: 1.4),
+              ),
             ],
           ),
         ),
@@ -374,7 +380,29 @@ class _LoginViewState extends ConsumerState<LoginView> with SingleTickerProvider
                     color: Colors.grey,
                   ),
                 ),
-                const SizedBox(height: 40),
+                const SizedBox(height: 16),
+                // 💡 무료 클라우드 서버 슬립 모드 깨우기 안내 바
+                Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                  decoration: BoxDecoration(
+                    color: Colors.amber.shade50,
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(color: Colors.amber.shade300),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.info_outline_rounded, color: Colors.amber, size: 20),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '💡 장기간 미사용 후 첫 접속 시, 무료 클라우드 서버 깨우기로 인해 연결에 최대 1분이 소요될 수 있습니다.',
+                          style: TextStyle(fontSize: 12, color: Colors.amber.shade900, height: 1.35, fontWeight: FontWeight.bold),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 24),
 
                 if (errorMessage != null) ...[
                   Container(

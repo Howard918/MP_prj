@@ -1,13 +1,35 @@
+"""
+===============================================================================
+[모듈 개요] FastAPI 애플리케이션 엔트리포인트 및 구동 모듈 (main.py)
+===============================================================================
+
+1. 주요 역할:
+   - FastAPI 서비스 애플리케이션 초기화, CORS 미들웨어 구성 및 AP 라우터 연결을 총괄합니다.
+   - 서버 기동(Startup) 이벤트 시 DB 스키마 마이그레이션, PDF 미리보기 사전 캐싱,
+     기본 시드 데이터(관리자/유저/카테고리/시나리오/법령) 자동 생성을 처리합니다.
+
+2. 서버 시동 및 초기화 처리 단계 (Startup Lifecycle Steps):
+   [FastAPI 서버 구동 시작]
+         │
+         ├─► (1단계) 활성 네트워크 IP 자동 탐색 (get_active_local_ip)
+         ├─► (2단계) Cross-Database 멀티 DB 스키마 자동 마이그레이션 (migrate_db_schema)
+         ├─► (3단계) DOCX 매뉴얼 고해상도 PDF 사전 캐싱 (docs.preload_all_pdf_caches)
+         ├─► (4단계) 재구동 시 고스트 디바이스 세션 세척 (UPDATE users SET current_device_id = NULL)
+         └─► (5단계) 기본 관리자/수습생 계정 및 시나리오/법령/카테고리 초기 시드 데이터 적재
+===============================================================================
+"""
+
 import sys
 import os
 import uvicorn
 import socket
+import json
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from sqlalchemy import text, inspect
 
-# backend 경로를 sys.path에 추가하여 어디서 실행하든 모듈 임포트 에러 방지
+# 백엔드 모듈 경로 시스템 등록
 backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if backend_dir not in sys.path:
     sys.path.insert(0, backend_dir)
@@ -17,25 +39,26 @@ from app.models import User, ScenarioModel, ReferenceModel, CategoryModel
 from app.security import get_password_hash
 from app.routers import auth, users, admin, scenarios, cases, ai, docs
 
-# 데이터베이스 테이블 생성
+# DB 테이블 생성
 Base.metadata.create_all(bind=engine)
 
+# FastAPI 앱 생성
 app = FastAPI(
     title="첫 근무 노트 - AI 상황극 훈련 앱 API Server",
     version="1.0.0",
     description="Flutter 앱 통신을 위한 FastAPI 백엔드 서버"
 )
 
-# CORS 미들웨어 설정 (Flutter 앱 웹/모바일 통신 허용)
+# CORS 미들웨어 구성
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Flutter 웹 및 모바일 앱 CORS 허용
+    allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
 
-# 라우터 등록
+# 라우터 그룹 모듈 등록
 app.include_router(auth.router)
 app.include_router(users.router)
 app.include_router(admin.router)
@@ -44,8 +67,11 @@ app.include_router(cases.router)
 app.include_router(ai.router)
 app.include_router(docs.router)
 
+
 def get_active_local_ip() -> str:
-    """현재 PC가 연결된 활성 Wi-Fi / AP의 실시간 IPv4 주소를 자동 감지합니다."""
+    """
+    현재 PC가 연결된 활성 Wi-Fi/AP 네트워크의 실시간 IPv4 주소를 자동 감지합니다.
+    """
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.connect(("8.8.8.8", 80))
@@ -58,17 +84,15 @@ def get_active_local_ip() -> str:
         except Exception:
             return "127.0.0.1"
 
-def update_flutter_api_config(active_ip: str):
-    """Render 배포 고정 클라우드 주소 유지"""
-    pass
 
-# Cross-Database 멀티 DB 스키마 자동 마이그레이션 (SQLite & PostgreSQL 표준 호환)
 def migrate_db_schema():
+    """
+    Cross-Database 스키마 자동 마이그레이션 (SQLite & PostgreSQL 호환)
+    """
     db: Session = SessionLocal()
     try:
         inspector = inspect(engine)
 
-        # 1. practice_reports 테이블 컬럼 검증
         if inspector.has_table("practice_reports"):
             pr_columns = [col["name"] for col in inspector.get_columns("practice_reports")]
             if "admin_comment" not in pr_columns:
@@ -77,8 +101,10 @@ def migrate_db_schema():
             if "category" not in pr_columns:
                 db.execute(text("ALTER TABLE practice_reports ADD COLUMN category TEXT"))
                 db.commit()
+            if "action_items" not in pr_columns:
+                db.execute(text("ALTER TABLE practice_reports ADD COLUMN action_items TEXT"))
+                db.commit()
 
-        # 2. users 테이블 컬럼 검증
         if inspector.has_table("users"):
             user_columns = [col["name"] for col in inspector.get_columns("users")]
             if "current_device_id" not in user_columns:
@@ -88,14 +114,12 @@ def migrate_db_schema():
                 db.execute(text("ALTER TABLE users ADD COLUMN pending_device_id TEXT"))
                 db.commit()
 
-        # 3. scenarios 테이블 컬럼 검증
         if inspector.has_table("scenarios"):
             sc_columns = [col["name"] for col in inspector.get_columns("scenarios")]
             if "category" not in sc_columns:
                 db.execute(text("ALTER TABLE scenarios ADD COLUMN category TEXT"))
                 db.commit()
 
-        # 4. field_cases 테이블 컬럼 검증
         if inspector.has_table("field_cases"):
             fc_columns = [col["name"] for col in inspector.get_columns("field_cases")]
             if "category" not in fc_columns:
@@ -107,11 +131,10 @@ def migrate_db_schema():
     finally:
         db.close()
 
-# 서버 시동 시 초기 시드 데이터 생성 및 AP 자동 IP 감지 배너 출력
+
 @app.on_event("startup")
 def seed_initial_data():
     active_ip = get_active_local_ip()
-    update_flutter_api_config(active_ip)
 
     print("\n" + "=" * 65)
     print("🚀 첫 근무 노트 백엔드 API 서버가 활성화되었습니다!")
@@ -120,19 +143,17 @@ def seed_initial_data():
     print(f"🖥️ PC 로컬 웹/데스크톱 접속 주소:      http://localhost:8000")
     print("=" * 65 + "\n")
 
-    migrate_db_schema()  # DB 스키마 마이그레이션 우선 실행
-    docs.preload_all_pdf_caches()  # 💡 백그라운드에서 모든 docx 문서를 MS Word 원본 100% 동일 PDF로 사전 캐싱!
+    migrate_db_schema()
+    docs.preload_all_pdf_caches()
 
     db: Session = SessionLocal()
     try:
-        # 서버 재구동 시 잔여 고스트 세션 자동 세척 (미해제 current_device_id 초기화)
         try:
             db.execute(text("UPDATE users SET current_device_id = NULL"))
             db.commit()
         except Exception:
             pass
 
-        # 기본 시스템 관리자 계정('admin') 및 기본 수습생 계정('user') 자동 생성
         if not db.query(User).filter(User.email == "admin").first():
             db.add(User(
                 email="admin",
@@ -156,14 +177,12 @@ def seed_initial_data():
             ))
         db.commit()
 
-        # 기본 업무 카테고리 시드 데이터 자동 생성
         default_cats = ['음료/메뉴', '고객 서비스', '안전/비상대응', '위생/식품안전', 'POS/금전정산', '시설/장비관리']
         for cat_name in default_cats:
             if not db.query(CategoryModel).filter(CategoryModel.name == cat_name).first():
                 db.add(CategoryModel(name=cat_name))
         db.commit()
 
-        # 업무 카테고리 매핑 테이블
         category_mapping = {
             'c-01': '음료/메뉴', 'c-02': '음료/메뉴', 'r-01': '음료/메뉴', 'cafe_out_of_stock_01': '음료/메뉴',
             'c-03': '위생/식품안전', 'cv-02': '위생/식품안전', 'r-02': '위생/식품안전', 'r-03': '위생/식품안전', 'store_expired_01': '위생/식품안전',
@@ -173,7 +192,6 @@ def seed_initial_data():
             'cv-03': 'POS/금전정산'
         }
 
-        # 초기 시나리오 시드 데이터 및 카테고리 자동 최신화
         json_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "assets", "data", "scenarios.json"))
         if os.path.exists(json_path):
             try:
@@ -201,7 +219,6 @@ def seed_initial_data():
             except Exception as e:
                 print(f"시나리오 시드 로드 예외: {e}")
 
-        # 초기 법령/공식 근거 레퍼런스 시드 데이터 (assets/data/references.json 자동 로드)
         ref_json_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", "assets", "data", "references.json"))
         if os.path.exists(ref_json_path):
             try:
@@ -225,12 +242,14 @@ def seed_initial_data():
     finally:
         db.close()
 
+
 @app.get("/", tags=["Health"])
 def root():
     return {
         "message": "첫 근무 노트 AI 상황극 훈련 백엔드 API 서버가 정상 실행 중입니다.",
         "docs_url": "/docs"
     }
+
 
 if __name__ == "__main__":
     uvicorn.run("app.main:app", host="0.0.0.0", port=8000, reload=True)

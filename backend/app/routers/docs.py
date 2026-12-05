@@ -1,3 +1,23 @@
+"""
+===============================================================================
+[모듈 개요] DOCX 매뉴얼 텍스트 추출 및 PDF 고해상도 미리보기 캐싱 라우터 (docs.py)
+===============================================================================
+
+1. 주요 역할:
+   - `backend/doc/` 내의 DOCX 매장 운영 매뉴얼 문서들을 읽어 고해상도 PDF 파일로 변환 및 캐싱합니다.
+   - Flutter 클라이언트 및 웹 브라우저에서 매뉴얼 PDF 원본 뷰어 지원을 위한 HTTP 스트리밍 엔드포인트를 서빙합니다.
+
+2. PDF 변환 및 멀티 렌더링 폴백 엔진 (Multi-Engine Rendering Fallback):
+   [DOCX 변환 요청]
+         │
+         ├─► [1차 시도] Windows MS Word COM 엔진 (100% 동일한 1:1 레이아웃/폰트/서식 PDF 변환)
+         │
+         ├─► [2차 시도] ReportLab 한글 폰트(맑은 고딕, 나눔고딕) 렌더링 파서 Engine
+         │
+         └─► [3차 시도] LibreOffice Headless 파이프라인 변환 (리눅스/서버 환경)
+===============================================================================
+"""
+
 import os
 import sys
 import shutil
@@ -23,24 +43,28 @@ from reportlab.pdfbase.ttfonts import TTFont
 
 router = APIRouter(prefix="/api/docs", tags=["Document Preview"])
 
-# 캐시 및 원본 문서 디렉토리 경로 지정
+# 경로 구성
 BASE_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 CACHE_DIR = os.path.join(BASE_DIR, "cache", "docs")
-
-# backend/doc 디렉토리를 우선 탐색하고, 없으면 ../assets/doc 탐색
 PRIMARY_DOCS_DIR = os.path.join(BASE_DIR, "doc")
 SECONDARY_DOCS_DIR = os.path.abspath(os.path.join(BASE_DIR, "..", "assets", "doc"))
 
 os.makedirs(CACHE_DIR, exist_ok=True)
 
+
 def get_docs_dir() -> str:
-    """우선순위에 따른 원본 DOCX 문서 디렉토리 반환 (backend/doc 우선)"""
+    """
+    우선순위에 따른 원본 DOCX 매뉴얼 문서 디렉터리 경로 반환
+    """
     if os.path.exists(PRIMARY_DOCS_DIR) and os.listdir(PRIMARY_DOCS_DIR):
         return PRIMARY_DOCS_DIR
     return SECONDARY_DOCS_DIR
 
+
 def find_libreoffice_executable() -> Optional[str]:
-    """시스템 OS 환경에서 LibreOffice / soffice 실행 파일 경로를 탐색합니다."""
+    """
+    OS 환경 내 LibreOffice 실행 파일 경로 검색
+    """
     for cmd in ["libreoffice", "soffice"]:
         path = shutil.which(cmd)
         if path:
@@ -56,8 +80,16 @@ def find_libreoffice_executable() -> Optional[str]:
                 return f'"{p}"'
     return None
 
+
 def convert_docx_to_pdf_native_win32(docx_path: str, pdf_path: str) -> bool:
-    """Windows MS Word COM 공식 내장 엔진 기반 100% 원본 1:1 서식/폰트/레이아웃 동일 원본 PDF 출력 (임시 파일 원자적 세척 및 치환)"""
+    """
+    [1차 렌더링 엔진] Windows MS Word COM 직결 변환
+
+    [진행 순서]
+    1. win32com dispatch를 통해 비가시 모드로 Word.Application 실행
+    2. ReadOnly 상태로 DOCX 문서 로드 후 SaveAs(Format=17: wdFormatPDF)로 원본 100% 동일 PDF 파일 생성
+    3. 생성 완료 후 Word 애플리케이션 및 COM 세션 정리
+    """
     if sys.platform != "win32":
         return False
     try:
@@ -68,7 +100,7 @@ def convert_docx_to_pdf_native_win32(docx_path: str, pdf_path: str) -> bool:
         try:
             word = win32com.client.DispatchEx("Word.Application")
             word.Visible = False
-            word.DisplayAlerts = 0  # wdAlertsNone
+            word.DisplayAlerts = 0
 
             abs_docx = os.path.abspath(docx_path)
             abs_pdf = os.path.abspath(pdf_path)
@@ -86,7 +118,6 @@ def convert_docx_to_pdf_native_win32(docx_path: str, pdf_path: str) -> bool:
                 ConfirmConversions=False,
                 AddToRecentFiles=False
             )
-            # 17 = wdFormatPDF (Microsoft Word 공식 내장 PDF 출력)
             doc.SaveAs(tmp_pdf, FileFormat=17)
             doc.Close(0)
 
@@ -110,8 +141,16 @@ def convert_docx_to_pdf_native_win32(docx_path: str, pdf_path: str) -> bool:
         print(f"MS Word Native PDF 변환 예외: {e}")
         return False
 
+
 def render_pdf_with_reportlab(docx_path: str, pdf_path: str):
-    """python-docx + reportlab 기반 단락 및 표 100% 보존 고해상도 한글 PDF 변환"""
+    """
+    [2차 렌더링 엔진] python-docx 및 ReportLab 한글 PDF 파서
+
+    [진행 순서]
+    1. 시스템 내 한글 폰트(Malgun Gothic, NanumGothic 등) 탐색 및 레지스트리 등록
+    2. Document(docx_path) 단락(Paragraph) 및 표(Table) 노드 추출
+    3. ReportLab Flowable Story 객체 빌드 후 A4 사이즈 PDF 문서 생성
+    """
     font_name = 'Helvetica'
     font_paths = [
         r'C:\Windows\Fonts\malgun.ttf',
@@ -218,9 +257,11 @@ def render_pdf_with_reportlab(docx_path: str, pdf_path: str):
 
     pdf_doc.build(story)
 
+
 async def render_pdf_from_docx(docx_path: str, pdf_path: str, doc_title: str):
-    """1차: MS Word COM 원본 100% 동일 PDF 출력 -> 2차: ReportLab 한글 파서 -> 3차: LibreOffice"""
-    # 1차 시도: Windows MS Word COM 직결 변환 (원본 .docx와 100% 동일한 서식/폰트/레이아웃 출력)
+    """
+    비동기 PDF 렌더링 오케스트레이터 (MS Word COM ➔ ReportLab ➔ LibreOffice 순으로 시도)
+    """
     if sys.platform == "win32":
         try:
             success = await asyncio.to_thread(convert_docx_to_pdf_native_win32, docx_path, pdf_path)
@@ -230,16 +271,14 @@ async def render_pdf_from_docx(docx_path: str, pdf_path: str, doc_title: str):
         except Exception as e:
             print(f"win32com 변환 생략: {e}")
 
-    # 2차 시도: ReportLab 한글 PDF 파서
     try:
         await asyncio.to_thread(render_pdf_with_reportlab, docx_path, pdf_path)
         if os.path.exists(pdf_path) and os.path.getsize(pdf_path) > 0:
             print(f"ReportLab PDF 변환 성공: {pdf_path}")
             return
     except Exception as e:
-        print(f"ReportLab PDF 렌더링 실패, 폴백 시도: {e}")
+        print(f"ReportLab PDF 렌더링 실패: {e}")
 
-    # 3차 시도: LibreOffice --headless
     libreoffice_bin = find_libreoffice_executable()
     if libreoffice_bin:
         try:
@@ -260,10 +299,13 @@ async def render_pdf_from_docx(docx_path: str, pdf_path: str, doc_title: str):
                 print(f"LibreOffice 변환 성공: {pdf_path}")
                 return
         except Exception as e:
-            print(f"LibreOffice 변환 중 예외: {e}")
+            print(f"LibreOffice 변환 예외: {e}")
+
 
 def preload_all_pdf_caches():
-    """서버 구동 시 backend/doc/ 내의 모든 .docx 파일을 MS Word 100% 원본 PDF로 사전 백그라운드 캐싱"""
+    """
+    서버 구동 시 모든 DOCX 매뉴얼 문서를 미리 PDF로 사전 변환하여 캐싱
+    """
     docs_dir = get_docs_dir()
     if not os.path.exists(docs_dir):
         return
@@ -290,19 +332,21 @@ def preload_all_pdf_caches():
                 except Exception as e:
                     print(f"사전 PDF 캐싱 예외 ({filename}): {e}")
 
-# 1. [GET] /api/docs/preview/{doc_id}: backend/doc/ 내의 .docx 원본을 PDF로 동적 변환 및 캐싱 서빙 (동적 매뉴얼 검색)
+
 @router.get("/preview/{doc_id}")
 async def preview_document(
     doc_id: str,
     current_user: User = Depends(get_current_user)
 ):
+    """
+    [GET] /api/docs/preview/{doc_id} : 지정 매뉴얼 문서의 고해상도 PDF 미리보기 서빙 엔드포인트
+    """
     decoded_id = urllib.parse.unquote(doc_id).lower().replace(".docx", "").replace(".pdf", "").strip()
     clean_id = doc_id.lower().replace(".docx", "").replace(".pdf", "").strip()
     docs_dir = get_docs_dir()
 
     docx_path = None
     if os.path.exists(docs_dir):
-        # 1차: 정확한 파일명/ID 완전 대조
         for f in os.listdir(docs_dir):
             if f.lower().endswith(".docx"):
                 stem = os.path.splitext(f)[0].lower()
@@ -310,7 +354,6 @@ async def preview_document(
                     docx_path = os.path.join(docs_dir, f)
                     break
 
-        # 2차: 파일명 상호 부분 포함 대조
         if not docx_path:
             for f in os.listdir(docs_dir):
                 if f.lower().endswith(".docx"):
@@ -344,9 +387,12 @@ async def preview_document(
         filename=os.path.basename(pdf_path)
     )
 
-# 2. [GET] /api/docs/list: backend/doc/ 내의 모든 DOCX/PDF 매뉴얼 문서 목록 동적 수신 (모든 사용자 오픈 수신)
+
 @router.get("/list")
 async def list_documents():
+    """
+    [GET] /api/docs/list : 매장 매뉴얼 전체 목록 및 메타데이터 반환 엔드포인트
+    """
     docs_dir = get_docs_dir()
     result = []
     if os.path.exists(docs_dir):

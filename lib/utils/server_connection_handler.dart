@@ -1,11 +1,21 @@
 import 'package:flutter/material.dart';
 import '../views/login_view.dart';
 
+/// 전역 내비게이터 상태 관리를 위한 GlobalKey
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
+/// ============================================================================
+/// [서버 연결 및 세션 관리자] ServerConnectionHandler
+/// ============================================================================
+///
+/// 주요 역할:
+/// - 동일 계정으로 다른 기기에서 로그인하거나 세션이 만료된 경우 전역 다이얼로그 팝업 표시
+/// - 사용자의 뒤로가기 제스처를 차단(PopScope)하고 로그인 화면으로 리다이렉트 처리
+/// ============================================================================
 class ServerConnectionHandler {
   static bool _isShowingDialog = false;
 
+  /// 다른 기기 중복 로그인 또는 세션 끊김 발생 시 전역 알림 다이얼로그 출력 및 이동
   static void handleDisconnection([String? customMessage, bool isSessionRevoked = false]) {
     if (_isShowingDialog) return;
 
@@ -18,7 +28,7 @@ class ServerConnectionHandler {
       context: context,
       barrierDismissible: false,
       builder: (ctx) => PopScope(
-        canPop: false, // 🛑 뒤로가기 제스처 완전 차단
+        canPop: false, // 뒤로가기 제스처 차단
         child: AlertDialog(
           title: const Row(
             children: [

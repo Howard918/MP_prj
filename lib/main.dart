@@ -4,6 +4,20 @@ import 'config/api_config.dart';
 import 'utils/server_connection_handler.dart';
 import 'views/login_view.dart';
 
+/// ============================================================================
+/// [앱 메인 엔트리포인트] main.dart
+/// ============================================================================
+///
+/// 주요 역할 및 아키텍처:
+/// - Flutter 앱 시작점으로서 ProviderScope 및 전역 테마(Material 3)를 초기화합니다.
+/// - 글로벌 NavigatorKey를 등록하여 서버 연결 해제 시 어디서나 로그인 화면으로 강제 이동시킵니다.
+///
+/// 주요 설정:
+/// 1. WidgetsFlutterBinding.ensureInitialized(): 비동기 바인딩 초기화
+/// 2. ProviderScope: Flutter Riverpod 상태 관리 프레임워크 전역 루트 바인딩
+/// 3. ThemeData: 브랜드 메인 컬러(#146b59) 및 폰트 스타일, 카드/버튼 테마 일괄 적용
+/// ============================================================================
+
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const ProviderScope(child: FirstShiftApp()));
@@ -15,7 +29,7 @@ class FirstShiftApp extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: ApiConfig.appTitle,
-    navigatorKey: navigatorKey, // 서버 끊김 시 글로벌 내비게이션 처리를 위한 키
+    navigatorKey: navigatorKey, // 서버 세션 해제 시 글로벌 내비게이션 처리를 위한 키
     debugShowCheckedModeBanner: false,
     theme: ThemeData(
       colorScheme: ColorScheme.fromSeed(

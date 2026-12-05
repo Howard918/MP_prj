@@ -16,13 +16,9 @@ class SessionSetupView extends ConsumerWidget {
     final industry = scenario?.industry ?? '일반';
     final situation = scenario?.situation ?? '주문한 음료가 쏟아진 상황';
 
-    final String mandatory = (scenario is RoleplayScenario)
-        ? (scenario as RoleplayScenario).mandatoryActions
-        : (scenario?.expectedActions ?? '정중한 사과 및 안내');
-
-    final String optional = (scenario is RoleplayScenario)
-        ? (scenario as RoleplayScenario).optionalActions
-        : '';
+    final List<String> actionItems = (scenario is RoleplayScenario)
+        ? (scenario as RoleplayScenario).actionItems
+        : ['정중한 사과 및 원인 설명', '고객 요구사항 확인', '대체 조치 및 서비스 안내'];
 
     return Scaffold(
       appBar: AppBar(title: const Text('훈련 세션 준비')),
@@ -61,7 +57,7 @@ class SessionSetupView extends ConsumerWidget {
             ),
             const SizedBox(height: 16),
 
-            // 필수 vs 선택 조치 평가 기준 안내 카드
+            // 필수 대응 조치 기준 카드
             Container(
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
@@ -74,21 +70,40 @@ class SessionSetupView extends ConsumerWidget {
                 children: [
                   const Row(
                     children: [
-                      Icon(Icons.verified, color: Colors.green, size: 20),
+                      Icon(Icons.verified, color: Color(0xff146b59), size: 20),
                       SizedBox(width: 6),
-                      Text('평가 및 대응 조치 기준', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                      Text('필수 대응 조치 항목', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                     ],
                   ),
                   const Divider(height: 20),
-                  const Text('필수 대응 항목', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.green)),
-                  const SizedBox(height: 4),
-                  Text(mandatory, style: const TextStyle(fontSize: 14, height: 1.4)),
-                  if (optional.isNotEmpty) ...[
-                    const SizedBox(height: 12),
-                    const Text('선택 대응 항목', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Colors.orange)),
-                    const SizedBox(height: 4),
-                    Text(optional, style: const TextStyle(fontSize: 14, height: 1.4, color: Colors.black87)),
-                  ]
+                  const Text('AI가 평가 시 완수 여부(완료/미완료)를 체크하는 항목입니다.', style: TextStyle(fontSize: 13, color: Colors.grey)),
+                  const SizedBox(height: 12),
+                  for (int i = 0; i < actionItems.length; i++) ...[
+                    Padding(
+                      padding: const EdgeInsets.symmetric(vertical: 4),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Container(
+                            margin: const EdgeInsets.only(top: 2),
+                            padding: const EdgeInsets.all(4),
+                            decoration: const BoxDecoration(
+                              color: Color(0xff146b59),
+                              shape: BoxShape.circle,
+                            ),
+                            child: Text('${i + 1}', style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              actionItems[i],
+                              style: const TextStyle(fontSize: 14, height: 1.4, fontWeight: FontWeight.w500),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),

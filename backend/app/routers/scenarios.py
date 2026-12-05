@@ -1,6 +1,21 @@
+"""
+===============================================================================
+[모듈 개요] 시나리오, 업무 카테고리 및 법령 근거 관리 라우터 (scenarios.py)
+===============================================================================
+
+1. 주요 역할:
+   - 훈련 시나리오 CRUD (목록 조회, 생성, 수정, 삭제) 기능을 관리합니다.
+   - 시나리오 연관 법령/공식 근거 레퍼런스 조회 및 동적 업무 카테고리 관리 기능을 제공합니다.
+
+2. 권한 및 처리 흐름 (Workflow):
+   - 일반 사용자 / 수습생: 시나리오 목록, 법령 레퍼런스, 카테고리 목록 조회 가능
+   - 매장 점주 / 관리자(admin): 시나리오 생성/수정/삭제, 동적 카테고리 생성/삭제 관리 권한 보유
+===============================================================================
+"""
+
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
-from typing import List, Optional
+from typing import List
 import uuid
 
 from ..database import get_db
@@ -10,21 +25,25 @@ from ..security import get_current_user, get_current_admin_user
 
 router = APIRouter(prefix="/scenarios", tags=["Scenarios"])
 
-# 1. [GET] /scenarios: 시나리오 목록 조회 (공개/비공개 전체 또는 필터)
+
 @router.get("", response_model=List[ScenarioResponse])
-def get_scenarios(
-    db: Session = Depends(get_db)
-):
+def get_scenarios(db: Session = Depends(get_db)):
+    """
+    [GET] /scenarios : 전체 시나리오 목록 조회 엔드포인트
+    """
     scenarios = db.query(ScenarioModel).all()
     return scenarios
 
-# 2. [POST] /scenarios: 신규 시나리오 생성 (관리자 전용, 카테고리 지정)
+
 @router.post("", response_model=ScenarioResponse, status_code=status.HTTP_201_CREATED)
 def create_scenario(
     scenario_in: ScenarioCreate,
     db: Session = Depends(get_db),
     admin_user: User = Depends(get_current_admin_user)
 ):
+    """
+    [POST] /scenarios : 신규 훈련 시나리오 생성 (관리자 전용)
+    """
     scenario_id = scenario_in.id if scenario_in.id else str(uuid.uuid4())
 
     new_scenario = ScenarioModel(
@@ -43,7 +62,7 @@ def create_scenario(
     db.refresh(new_scenario)
     return new_scenario
 
-# 3. [PUT] /scenarios/{scenario_id}: 시나리오 수정 및 업서트 (관리자 전용)
+
 @router.put("/{scenario_id}", response_model=ScenarioResponse)
 def update_scenario(
     scenario_id: str,
@@ -51,8 +70,10 @@ def update_scenario(
     db: Session = Depends(get_db),
     admin_user: User = Depends(get_current_admin_user)
 ):
+    """
+    [PUT] /scenarios/{scenario_id} : 시나리오 수정 및 업서트 (관리자 전용)
+    """
     scenario = db.query(ScenarioModel).filter(ScenarioModel.id == scenario_id).first()
-    # 기존 DB에 시나리오가 없던 기본 시나리오인 경우 생성(Upsert) 처리
     if not scenario:
         scenario = ScenarioModel(id=scenario_id)
 
@@ -70,13 +91,16 @@ def update_scenario(
     db.refresh(scenario)
     return scenario
 
-# 4. [DELETE] /scenarios/{scenario_id}: 시나리오 삭제 (관리자 전용)
+
 @router.delete("/{scenario_id}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_scenario(
     scenario_id: str,
     db: Session = Depends(get_db),
     admin_user: User = Depends(get_current_admin_user)
 ):
+    """
+    [DELETE] /scenarios/{scenario_id} : 기존 시나리오 삭제 (관리자 전용)
+    """
     scenario = db.query(ScenarioModel).filter(ScenarioModel.id == scenario_id).first()
     if not scenario:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="시나리오를 찾을 수 없습니다.")
@@ -85,23 +109,32 @@ def delete_scenario(
     db.commit()
     return None
 
-# 5. [GET] /scenarios/references: 공식 근거/법령 지침 목록 전체 조회
+
 @router.get("/references", response_model=List[OfficialReferenceSchema])
 def get_references(db: Session = Depends(get_db)):
+    """
+    [GET] /scenarios/references : 연관 법령 및 공식 근거 전체 레퍼런스 목록 조회
+    """
     return db.query(ReferenceModel).all()
 
-# 6. [GET] /scenarios/categories: 전체 동적 카테고리 목록 조회
+
 @router.get("/categories", response_model=List[CategoryResponse])
 def get_categories(db: Session = Depends(get_db)):
+    """
+    [GET] /scenarios/categories : 업무 카테고리 전체 목록 조회
+    """
     return db.query(CategoryModel).order_by(CategoryModel.id.asc()).all()
 
-# 7. [POST] /scenarios/categories: 신규 카테고리 추가 (관리자 전용)
+
 @router.post("/categories", response_model=CategoryResponse, status_code=status.HTTP_201_CREATED)
 def create_category(
     cat_in: CategoryCreate,
     db: Session = Depends(get_db),
     admin_user: User = Depends(get_current_admin_user)
 ):
+    """
+    [POST] /scenarios/categories : 신규 업무 카테고리 추가 (관리자 전용)
+    """
     name = cat_in.name.strip()
     if not name:
         raise HTTPException(status_code=400, detail="카테고리명을 입력해 주세요.")
@@ -116,13 +149,16 @@ def create_category(
     db.refresh(new_cat)
     return new_cat
 
-# 8. [DELETE] /scenarios/categories/{name}: 기존 카테고리 삭제 (관리자 전용)
+
 @router.delete("/categories/{name}", status_code=status.HTTP_204_NO_CONTENT)
 def delete_category(
     name: str,
     db: Session = Depends(get_db),
     admin_user: User = Depends(get_current_admin_user)
 ):
+    """
+    [DELETE] /scenarios/categories/{name} : 업무 카테고리 삭제 (관리자 전용)
+    """
     cat = db.query(CategoryModel).filter(CategoryModel.name == name).first()
     if cat:
         db.delete(cat)

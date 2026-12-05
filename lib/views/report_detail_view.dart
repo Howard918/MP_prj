@@ -36,8 +36,7 @@ class ReportDetailView extends ConsumerWidget {
         industry: latestReport.industry,
         title: latestReport.scenarioTitle,
         situation: '',
-        expectedActions: '',
-        linkedRules: '',
+        actionItems: ['정중한 사과 및 안내'],
       ),
     );
 
@@ -149,19 +148,21 @@ class ReportDetailView extends ConsumerWidget {
                 onPressed: () {
                   Navigator.push(
                     context,
-                    MaterialPageRoute(builder: (_) => SessionSetupView(scenario: scenario)),
+                    MaterialPageRoute(
+                      builder: (_) => SessionSetupView(scenario: scenario),
+                    ),
                   );
                 },
-                icon: const Icon(Icons.replay_rounded, size: 18),
+                icon: const Icon(Icons.play_arrow_rounded, size: 18),
                 label: const Text('다시 연습하기'),
-              )
+              ),
             ],
           ),
           const SizedBox(height: 12),
 
-          // 회차별 상세 리포트 목록
-          for (int index = 0; index < reports.length; index++)
-            _buildAttemptCard(context, ref, dataService, reports[index], reports.length - index),
+          // 회차별 카드 리스트
+          for (int i = 0; i < reports.length; i++)
+            _buildAttemptCard(context, ref, dataService, reports[i], reports.length - i),
         ],
       ),
     );
@@ -225,6 +226,8 @@ class ReportDetailView extends ConsumerWidget {
               ],
             ),
             const SizedBox(height: 12),
+
+            // AI 피드백
             Container(
               width: double.infinity,
               padding: const EdgeInsets.all(12),
@@ -241,6 +244,60 @@ class ReportDetailView extends ConsumerWidget {
                 ],
               ),
             ),
+
+            // 💡 필수 대응 조치 완수 여부 체크리스트
+            if (report.actionItems.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(color: Colors.grey.shade300),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const Text('필수 대응 조치 항목 완수 상태', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13, color: Color(0xff146b59))),
+                    const SizedBox(height: 6),
+                    for (final action in report.actionItems)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 3.0),
+                        child: Row(
+                          children: [
+                            Icon(
+                              action.completed ? Icons.check_circle_rounded : Icons.cancel_rounded,
+                              color: action.completed ? const Color(0xff146b59) : Colors.red,
+                              size: 18,
+                            ),
+                            const SizedBox(width: 8),
+                            Expanded(
+                              child: Text(
+                                action.item,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                  color: action.completed ? Colors.black87 : Colors.red.shade900,
+                                ),
+                              ),
+                            ),
+                            Text(
+                              action.completed ? '[완료]' : '[미완료]',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                                color: action.completed ? const Color(0xff146b59) : Colors.red,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+
             if (report.adminComment != null && report.adminComment!.isNotEmpty) ...[
               const SizedBox(height: 8),
               Container(
@@ -269,7 +326,7 @@ class ReportDetailView extends ConsumerWidget {
             ],
             const SizedBox(height: 8),
 
-            // 접었다 펼칠 수 있는 상황극 대화 내용 (Full Dialogue History)
+            // 접었다 펼칠 수 있는 대화 내용 전체
             ExpansionTile(
               tilePadding: EdgeInsets.zero,
               onExpansionChanged: (expanded) {
@@ -277,7 +334,7 @@ class ReportDetailView extends ConsumerWidget {
                   dataService.markReportAsRead(report.id);
                 }
               },
-              title: Text('대화 내용 전체 보기 (${report.dialogueHistory.length}턴)', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Colors.green)),
+              title: Text('대화 내용 전체 보기 (${report.dialogueHistory.length}턴)', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xff146b59))),
               children: [
                 Container(
                   padding: const EdgeInsets.all(12),
@@ -295,27 +352,27 @@ class ReportDetailView extends ConsumerWidget {
                             margin: const EdgeInsets.symmetric(vertical: 4),
                             padding: const EdgeInsets.all(10),
                             decoration: BoxDecoration(
-                              color: msg.role == 'user' ? Colors.green[100] : Colors.grey[200],
+                              color: msg.role == 'user' ? Colors.teal.shade100 : Colors.grey[200],
                               borderRadius: BorderRadius.circular(10),
                             ),
                             child: Column(
-                              crossAxisAlignment: msg.role == 'user' ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  msg.role == 'user' ? '나 (알바생)' : '고객',
-                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.black54),
+                                  msg.role == 'user' ? '수습 알바생' : '고객',
+                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.grey),
                                 ),
                                 const SizedBox(height: 2),
-                                Text(msg.content, style: const TextStyle(fontSize: 14)),
+                                Text(msg.content, style: const TextStyle(fontSize: 13)),
                               ],
                             ),
                           ),
                         ),
                     ],
                   ),
-                )
+                ),
               ],
-            )
+            ),
           ],
         ),
       ),
@@ -323,406 +380,120 @@ class ReportDetailView extends ConsumerWidget {
   }
 
   Color _scoreColor(int score) {
-    if (score >= 90) return Colors.green.shade600;
-    if (score < 70) return Colors.red.shade600;
-    return Colors.orange.shade700;
-  }
-}
-
-// 🌟 리포트 메인 대시보드 전용: 동적 카테고리별 평균 점수 막대 그래프 위젯 (오버플로우 제로 & 유동적 카테고리 변동 대응)
-class CategoryScoreBarChart extends StatelessWidget {
-  final DataService dataService;
-
-  const CategoryScoreBarChart({super.key, required this.dataService});
-
-  Color _scoreColor(double score) {
-    if (score >= 90) return Colors.green.shade600;
-    if (score < 70) return Colors.red.shade600;
-    return Colors.orange.shade700;
-  }
-
-  IconData _categoryIcon(String category) => switch (category) {
-    '음료/메뉴' => Icons.local_cafe_outlined,
-    '고객 서비스' => Icons.sentiment_satisfied_alt_outlined,
-    '안전/비상대응' => Icons.health_and_safety_outlined,
-    '위생/식품안전' => Icons.sanitizer_outlined,
-    'POS/금전정산' => Icons.point_of_sale_outlined,
-    '시설/장비관리' => Icons.build_circle_outlined,
-    _ => Icons.category_outlined,
-  };
-
-  @override
-  Widget build(BuildContext context) {
-    final categories = dataService.categories;
-    final allReports = dataService.currentUserReports;
-
-    if (allReports.isEmpty) {
-      return const Card(
-        child: Padding(
-          padding: EdgeInsets.all(20.0),
-          child: Center(child: Text('저장된 훈련 리포트가 없습니다.')),
-        ),
-      );
-    }
-
-    final double overallAvg = allReports.map((r) => r.score).reduce((a, b) => a + b) / allReports.length;
-
-    return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-      child: Padding(
-        padding: const EdgeInsets.all(18.0),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                const Icon(Icons.bar_chart_rounded, color: Color(0xff146b59), size: 22),
-                const SizedBox(width: 8),
-                const Expanded(
-                  child: Text(
-                    '업무 카테고리별 평균 성과',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xff146b59).withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      '전체 평균 ${overallAvg.toStringAsFixed(1)}점',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xff146b59)),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-            const SizedBox(height: 4),
-            const Text(
-              '동적 업무 카테고리별 훈련 회차와 평균 점수를 분석한 막대 그래프입니다.',
-              style: TextStyle(color: Colors.grey, fontSize: 12),
-            ),
-            const SizedBox(height: 18),
-
-            for (final cat in categories) ...[
-              Builder(
-                builder: (context) {
-                  final catReports = allReports.where((r) => r.category == cat || r.scenarioTitle.contains(cat)).toList();
-                  final count = catReports.length;
-                  final double avgScore = count > 0
-                      ? (catReports.map((r) => r.score).reduce((a, b) => a + b) / count)
-                      : 0.0;
-
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 14.0),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(_categoryIcon(cat), size: 18, color: const Color(0xff146b59)),
-                            const SizedBox(width: 6),
-                            Expanded(
-                              child: Text(
-                                cat,
-                                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13.5, color: Colors.black87),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            if (count > 0)
-                              Text(
-                                '${avgScore.toStringAsFixed(1)}점 (${count}회)',
-                                style: TextStyle(
-                                  fontWeight: FontWeight.bold,
-                                  fontSize: 12.5,
-                                  color: _scoreColor(avgScore),
-                                ),
-                              )
-                            else
-                              const Text(
-                                '미수행',
-                                style: TextStyle(fontSize: 12, color: Colors.grey),
-                              ),
-                          ],
-                        ),
-                        const SizedBox(height: 6),
-                        LayoutBuilder(
-                          builder: (context, constraints) {
-                            final maxBarWidth = constraints.maxWidth;
-                            final fillWidth = count > 0 ? (maxBarWidth * (avgScore / 100.0)).clamp(8.0, maxBarWidth) : 0.0;
-
-                            return Stack(
-                              children: [
-                                Container(
-                                  height: 12,
-                                  width: maxBarWidth,
-                                  decoration: BoxDecoration(
-                                    color: Colors.grey.shade100,
-                                    borderRadius: BorderRadius.circular(6),
-                                    border: Border.all(color: Colors.grey.shade300, width: 0.5),
-                                  ),
-                                ),
-                                if (count > 0)
-                                  AnimatedContainer(
-                                    duration: const Duration(milliseconds: 400),
-                                    height: 12,
-                                    width: fillWidth,
-                                    decoration: BoxDecoration(
-                                      color: _scoreColor(avgScore),
-                                      borderRadius: BorderRadius.circular(6),
-                                    ),
-                                  ),
-                              ],
-                            );
-                          },
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
+    if (score >= 90) return const Color(0xff146b59);
+    if (score >= 80) return Colors.teal;
+    if (score >= 70) return Colors.orange;
+    return Colors.redAccent;
   }
 }
 
 class ScoreTrendChart extends StatelessWidget {
   final List<PracticeReport> reports;
 
-  const ScoreTrendChart({super.key, required this.reports});
+  const ScoreTrendChart({required this.reports, super.key});
 
   @override
   Widget build(BuildContext context) {
-    if (reports.isEmpty) {
-      return const Card(
-        child: Padding(
-          padding: EdgeInsets.all(20.0),
-          child: Center(child: Text('저장된 훈련 리포트가 없습니다.')),
-        ),
-      );
-    }
-
-    // 날짜 오름차순 정렬 (회차 1부터 N까지 시순)
-    final sorted = List<PracticeReport>.from(reports)
-      ..sort((a, b) => a.dateTime.compareTo(b.dateTime));
-
-    final scores = sorted.map((r) => r.score).toList();
-    final avgScore = scores.reduce((a, b) => a + b) / scores.length;
-    final maxScore = scores.reduce((a, b) => a > b ? a : b);
-    final minScore = scores.reduce((a, b) => a < b ? a : b);
+    final reversed = reports.reversed.toList(); // 1회차 ~ 최근 회차 오름차순
+    final scores = reversed.map((r) => r.score).toList();
 
     return Card(
-      elevation: 2,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       child: Padding(
-        padding: const EdgeInsets.all(18.0),
+        padding: const EdgeInsets.all(16),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
+            const Row(
               children: [
-                const Icon(Icons.show_chart_rounded, color: Color(0xff146b59), size: 22),
-                const SizedBox(width: 8),
-                const Expanded(
-                  child: Text(
-                    '회차별 점수 변화 그래프',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Flexible(
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: const Color(0xff146b59).withValues(alpha: 0.1),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      '평균 ${avgScore.toStringAsFixed(1)}점',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 12, color: Color(0xff146b59)),
-                    ),
-                  ),
-                ),
+                Icon(Icons.show_chart_rounded, color: Color(0xff146b59)),
+                SizedBox(width: 8),
+                Text('연습 회차별 점수 변화 추이', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
               ],
-            ),
-            const SizedBox(height: 12),
-            SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
-              child: Row(
-                children: [
-                  _buildMetricChip('총 훈련', '${sorted.length}회차', Colors.blue),
-                  const SizedBox(width: 6),
-                  _buildMetricChip('최고 점수', '$maxScore점', Colors.green),
-                  const SizedBox(width: 6),
-                  _buildMetricChip('최저 점수', '$minScore점', Colors.orange),
-                ],
-              ),
             ),
             const SizedBox(height: 16),
             SizedBox(
-              height: 170,
-              width: double.infinity,
+              height: 120,
               child: CustomPaint(
-                painter: _ScoreChartPainter(scores: scores),
+                size: const Size(double.infinity, 120),
+                painter: _TrendLinePainter(scores),
               ),
             ),
+            const SizedBox(height: 12),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Text('1회차 (${scores.first}점)', style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                Text('${scores.length}회차 (최신 ${scores.last}점)', style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xff146b59))),
+              ],
+            )
           ],
         ),
       ),
     );
   }
-
-  Widget _buildMetricChip(String label, String value, Color color) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      decoration: BoxDecoration(
-        color: color.withValues(alpha: 0.08),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withValues(alpha: 0.2)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text('$label: ', style: const TextStyle(fontSize: 11, color: Colors.black54)),
-          Text(value, style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: color)),
-        ],
-      ),
-    );
-  }
 }
 
-class _ScoreChartPainter extends CustomPainter {
+class _TrendLinePainter extends CustomPainter {
   final List<int> scores;
 
-  _ScoreChartPainter({required this.scores});
+  _TrendLinePainter(this.scores);
 
   @override
   void paint(Canvas canvas, Size size) {
     if (scores.isEmpty) return;
 
-    final paintGrid = Paint()
-      ..color = Colors.grey.shade200
-      ..strokeWidth = 1.0;
-
     final paintLine = Paint()
       ..color = const Color(0xff146b59)
-      ..strokeWidth = 3.0
+      ..strokeWidth = 3.5
       ..style = PaintingStyle.stroke
       ..strokeCap = StrokeCap.round;
-
-    final paintFill = Paint()
-      ..shader = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [
-          const Color(0xff146b59).withValues(alpha: 0.25),
-          const Color(0xff146b59).withValues(alpha: 0.01),
-        ],
-      ).createShader(Rect.fromLTWH(0, 0, size.width, size.height));
 
     final paintDot = Paint()
       ..color = const Color(0xff146b59)
       ..style = PaintingStyle.fill;
 
-    final paintDotBorder = Paint()
+    final paintDotInner = Paint()
       ..color = Colors.white
       ..style = PaintingStyle.fill;
 
-    const topPadding = 24.0;
-    const bottomPadding = 24.0;
-    final chartHeight = size.height - topPadding - bottomPadding;
+    final double stepX = scores.length > 1 ? size.width / (scores.length - 1) : size.width / 2;
 
-    // Y축 가이드 라인 (0, 50, 100점)
-    for (int yVal in [0, 50, 100]) {
-      final y = size.height - bottomPadding - (yVal / 100.0) * chartHeight;
-      canvas.drawLine(Offset(0, y), Offset(size.width, y), paintGrid);
-
-      final textPainter = TextPainter(
-        text: TextSpan(text: '$yVal', style: TextStyle(fontSize: 9, color: Colors.grey.shade400)),
-        textDirection: TextDirection.ltr,
-      );
-      textPainter.layout();
-      textPainter.paint(canvas, Offset(0, y - 12));
-    }
-
-    final count = scores.length;
     final points = <Offset>[];
-
-    for (int i = 0; i < count; i++) {
-      final x = count == 1 ? size.width / 2 : (i / (count - 1)) * (size.width - 32) + 16;
-      final y = size.height - bottomPadding - (scores[i] / 100.0) * chartHeight;
+    for (int i = 0; i < scores.length; i++) {
+      final double x = scores.length > 1 ? i * stepX : size.width / 2;
+      final double normalizedScore = (scores[i].clamp(0, 100)) / 100.0;
+      final double y = size.height - (normalizedScore * (size.height - 20)) - 10;
       points.add(Offset(x, y));
     }
 
-    // 영역 그래디언트 면적 채우기
     if (points.length > 1) {
-      final pathFill = Path()..moveTo(points.first.dx, size.height - bottomPadding);
-      for (final p in points) {
-        pathFill.lineTo(p.dx, p.dy);
-      }
-      pathFill.lineTo(points.last.dx, size.height - bottomPadding);
-      pathFill.close();
-      canvas.drawPath(pathFill, paintFill);
-    }
-
-    // 연결 선 그리기
-    if (points.length > 1) {
-      final pathLine = Path()..moveTo(points.first.dx, points.first.dy);
+      final path = Path();
+      path.moveTo(points.first.dx, points.first.dy);
       for (int i = 1; i < points.length; i++) {
-        pathLine.lineTo(points[i].dx, points[i].dy);
+        path.lineTo(points[i].dx, points[i].dy);
       }
-      canvas.drawPath(pathLine, paintLine);
+      canvas.drawPath(path, paintLine);
     }
 
-    // 각 점(데이터 노드) 및 점수/회차 텍스트 렌더링
     for (int i = 0; i < points.length; i++) {
-      final p = points[i];
-      final score = scores[i];
+      final pt = points[i];
+      canvas.drawCircle(pt, 6, paintDot);
+      canvas.drawCircle(pt, 3, paintDotInner);
 
-      canvas.drawCircle(p, 5.5, paintDot);
-      canvas.drawCircle(p, 2.5, paintDotBorder);
-
-      final scorePainter = TextPainter(
+      final textPainter = TextPainter(
         text: TextSpan(
-          text: '$score점',
+          text: '${scores[i]}점',
           style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xff146b59)),
         ),
         textDirection: TextDirection.ltr,
-      );
-      scorePainter.layout();
-      scorePainter.paint(canvas, Offset(p.dx - scorePainter.width / 2, p.dy - 16));
+      )..layout();
 
-      final labelPainter = TextPainter(
-        text: TextSpan(
-          text: '${i + 1}회',
-          style: TextStyle(fontSize: 9.5, color: Colors.grey.shade600),
-        ),
-        textDirection: TextDirection.ltr,
-      );
-      labelPainter.layout();
-      labelPainter.paint(canvas, Offset(p.dx - labelPainter.width / 2, size.height - 18));
+      final double textX = math.min(math.max(pt.dx - (textPainter.width / 2), 0), size.width - textPainter.width);
+      final double textY = pt.dy - 18 < 0 ? pt.dy + 8 : pt.dy - 18;
+      textPainter.paint(canvas, Offset(textX, textY));
     }
   }
 
   @override
-  bool shouldRepaint(covariant _ScoreChartPainter oldDelegate) => oldDelegate.scores != scores;
+  bool shouldRepaint(covariant _TrendLinePainter oldDelegate) => oldDelegate.scores != scores;
 }

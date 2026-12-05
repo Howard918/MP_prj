@@ -2,12 +2,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../models/chat_model.dart';
 import '../models/practice_report.dart';
+import '../models/roleplay_scenario.dart';
 import '../services/openai_service.dart';
 import '../services/audio_service.dart';
 import '../services/data_service.dart';
 
 final chatViewModelProvider = ChangeNotifierProvider((ref) => ChatViewModel());
 
+/// ============================================================================
+/// [상황극 대화 및 평가 뷰모델] ChatViewModel
+/// ============================================================================
 class ChatViewModel extends ChangeNotifier {
   final OpenAIService _openAIService = OpenAIService();
   final AudioService _audioService = AudioService();
@@ -33,7 +37,7 @@ class ChatViewModel extends ChangeNotifier {
   bool _isFinished = false;
   bool get isFinished => _isFinished;
 
-  String _evaluationCriteria = "[필수] 정중하고 즉각적인 사과, 고객 요구사항 확인, 매장 매뉴얼에 따른 정중한 안내\n[선택] 매장 상황 세부 설명 및 고객 케어"; // 기본값
+  String _evaluationCriteria = "1. 정중한 사과 및 원인 설명\n2. 고객 요구사항 확인\n3. 대체 조치 및 서비스 안내";
 
   String _currentlyPlayingText = "";
   String get currentlyPlayingText => _currentlyPlayingText;
@@ -56,6 +60,7 @@ class ChatViewModel extends ChangeNotifier {
     );
   }
 
+  /// 1. 신규 상황극 세션 개시
   void startSession([dynamic scenario, DataService? dataService, String? token, String? baseUrl]) {
     _currentlyPlayingText = "";
     _isSpeaking = false;
@@ -71,7 +76,12 @@ class ChatViewModel extends ChangeNotifier {
     
     if (scenario != null) {
       systemPrompt = "너는 ${scenario.industry} 손님 역할을 하는 페르소나 봇이야. 현재 상황은 '${scenario.situation}'야. 사용자는 수습 아르바이트생이야. 실제 손님처럼 자연스럽게 대화하고, 아르바이트생의 대응에 따라 반응을 바꿔. 대화는 최대 3-4턴으로 제한해. 먼저 상황에 맞는 불만이나 문의를 제기하며 대화를 시작해.";
-      _evaluationCriteria = scenario.expectedActions; // 동적 평가 기준 할당
+
+      if (scenario is RoleplayScenario) {
+        _evaluationCriteria = scenario.actionItems.map((item) => '- $item').join('\n');
+      } else {
+        _evaluationCriteria = scenario.expectedActions ?? _evaluationCriteria;
+      }
     }
 
     systemPrompt += "\n\n중요: 너의 응답은 반드시 다음 JSON 형식으로 작성해. {\"reply\": \"고객으로서 할 말\", \"status\": \"ongoing\" | \"success\" | \"failure\"}\n- ongoing: 대화가 더 필요한 경우\n- success: 상황이 원만히 해결되어 불만이 해소된 경우\n- failure: 알바생의 응대가 매우 부적절하여 화를 내고 대화를 중단하는 경우";
@@ -86,14 +96,14 @@ class ChatViewModel extends ChangeNotifier {
     _isFinished = false;
     _evaluationResult = null;
     
-    // AI의 첫 발화 시작
     _fetchAIResponse();
   }
 
+  /// 2. 메시지 전송
   Future<void> sendMessage(String text) async {
     if (text.trim().isEmpty || _isFinished) return;
 
-    stopSpeaking(); // 음성 출력 중 사용자가 보내면 음성 중단
+    stopSpeaking();
 
     _messages.add(ChatMessage(role: 'user', content: text));
     _turnCount++;
@@ -106,6 +116,7 @@ class ChatViewModel extends ChangeNotifier {
     }
   }
 
+  /// 3. AI 응답 수신
   Future<void> _fetchAIResponse() async {
     _isLoading = true;
     _hasError = false;
@@ -119,15 +130,11 @@ class ChatViewModel extends ChangeNotifier {
 
       _messages.add(ChatMessage(role: 'assistant', content: replyText));
 
-      // 고객 음성 기본 자동 출력
       _currentlyPlayingText = replyText;
       _isSpeaking = true;
       _audioService.speak(replyText);
 
-      // 조기 종료 (성공 또는 실패)
-      if (status == 'success' || status == 'failure') {
-        await _finishAndEvaluate();
-      } else if (_turnCount >= _maxTurns) {
+      if (status == 'success' || status == 'failure' || _turnCount >= _maxTurns) {
         await _finishAndEvaluate();
       }
     } catch (e) {
@@ -152,6 +159,7 @@ class ChatViewModel extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 4. 세션 종료 및 개별 대응 조치 항목 완수 여부 평가 실행
   Future<void> _finishAndEvaluate() async {
     _isLoading = true;
     _isFinished = true;
@@ -160,7 +168,6 @@ class ChatViewModel extends ChangeNotifier {
     try {
       _evaluationResult = await _openAIService.evaluateSession(_messages, _evaluationCriteria, _baseUrl ?? 'http://10.0.2.2:8000', _token);
       
-      // 평가 결과가 성공적으로 도착하면 연습 리포트 저장
       if (_evaluationResult != null && _dataService != null) {
         final report = PracticeReport(
           id: DateTime.now().millisecondsSinceEpoch.toString(),
@@ -173,6 +180,7 @@ class ChatViewModel extends ChangeNotifier {
           score: _evaluationResult!.score,
           feedback: _evaluationResult!.feedback,
           dialogueHistory: List.from(messages),
+          actionItems: _evaluationResult!.actionItems,
         );
         _dataService!.addReport(report);
       }
@@ -184,7 +192,6 @@ class ChatViewModel extends ChangeNotifier {
     }
   }
 
-  // TTS 음성 재생/중단 제어
   void toggleSpeak(String text) {
     if (_currentlyPlayingText == text) {
       stopSpeaking();

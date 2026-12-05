@@ -13,6 +13,7 @@ import 'data_service.dart';
 
 final authServiceProvider = ChangeNotifierProvider<AuthService>((ref) => AuthService());
 
+/// 로그인 처리 결과 모델
 class LoginResult {
   final bool success;
   final String? errorMessage;
@@ -21,6 +22,7 @@ class LoginResult {
   LoginResult({required this.success, this.errorMessage, this.isConflict = false});
 }
 
+/// 회원가입 처리 결과 모델
 class RegisterResult {
   final bool success;
   final String? errorMessage;
@@ -28,6 +30,26 @@ class RegisterResult {
   RegisterResult({required this.success, this.errorMessage});
 }
 
+/// ============================================================================
+/// [인증 및 사용자 세션 관리 서비스] AuthService
+/// ============================================================================
+///
+/// 주요 역할:
+/// - 회원가입, 로그인, JWT 인증 토큰 로컬 저장 및 하트비트 세션 상태 모니터링을 총괄합니다.
+/// - 단일 계정 다중 기기 중복 로그인 감지 시 실시간으로 세션을 자동 해제하고 알림을 팝업합니다.
+/// - 관리자(admin) 권한 전용 유저 목록 조회, 리포트 코멘트 추가 및 유저/리포트 삭제 API를 호출합니다.
+///
+/// 주요 세션 상태 관리 흐름:
+/// [login()] ➔ JWT 발급 및 SharedPreferences 저장 ➔ [startHeartbeatCheck()]
+///                                                          │ (4초 간격 GET /users/me 점검)
+///                                                          ▼
+///                                         [reloadUserProfile()]
+///                                                          │
+///                         (중복 로그인/만료 발생 시) ◄─────────┴─ (200 OK 지속)
+///                                    │
+///                                    ▼
+///                    [ServerConnectionHandler.handleDisconnection()]
+/// ============================================================================
 class AuthService extends ChangeNotifier {
   UserModel? currentUser;
   String? accessToken;
@@ -57,11 +79,13 @@ class AuthService extends ChangeNotifier {
     return ApiConfig.backendUrl;
   }
 
+  /// 커스텀 백엔드 URL 로컬 저장소 로드
   Future<void> initServerUrl() async {
     final prefs = await SharedPreferences.getInstance();
     _customBaseUrl = prefs.getString(_customUrlKey);
   }
 
+  /// 커스텀 백엔드 URL 변경 및 저장
   Future<void> updateCustomBaseUrl(String newUrl) async {
     final cleanUrl = newUrl.trim();
     final prefs = await SharedPreferences.getInstance();
@@ -75,6 +99,7 @@ class AuthService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 기기 고유 식별자(UUID) 획득 및 생성
   Future<String> getDeviceId() async {
     if (_deviceId != null && _deviceId!.isNotEmpty) return _deviceId!;
     final prefs = await SharedPreferences.getInstance();
@@ -87,7 +112,7 @@ class AuthService extends ChangeNotifier {
     return _deviceId!;
   }
 
-  // 🔴 4초 간격 백엔드 활성 하트비트 세션 점검 (서버 로그 GET /users/me 200 OK 지속 발송)
+  /// 1. 하트비트 세션 점검 시작 (4초 간격 백엔드 /users/me 호출로 중복 로그인 감지)
   void startHeartbeatCheck() {
     stopHeartbeatCheck();
     _heartbeatTimer = Timer.periodic(const Duration(seconds: 4), (_) async {
@@ -104,7 +129,7 @@ class AuthService extends ChangeNotifier {
     _heartbeatTimer = null;
   }
 
-  // 1. 백엔드 실시간 프로필 패치 (GET /users/me - 기기 중복 검증 포함)
+  /// 2. 백엔드 실시간 유저 프로필 조회 및 다중 기기 중복 로그인 수신 (GET /users/me)
   Future<bool> reloadUserProfile([DataService? dataService]) async {
     if (accessToken == null || accessToken!.isEmpty) return false;
     try {
@@ -130,7 +155,6 @@ class AuthService extends ChangeNotifier {
         notifyListeners();
         return true;
       } else if (response.statusCode == 409 && currentUser != null) {
-        // 🔒 다른 기기에서 중복 로그인 감지 시 기존 기기 세션 즉시 해제!
         stopHeartbeatCheck();
         final Map<String, dynamic> data = jsonDecode(utf8.decode(response.bodyBytes));
         final msg = data['detail'] ?? '다른 기기에서 동일한 계정으로 새로 로그인되었습니다.\n현재 기기에서의 접속이 해제됩니다.';
@@ -149,7 +173,7 @@ class AuthService extends ChangeNotifier {
     return false;
   }
 
-  // 2. 자동 로그인 시도 (저장된 정식 JWT 토큰으로 백엔드 통신)
+  /// 3. 자동 로그인 시도 (로컬 저장소 토큰 검증)
   Future<bool> tryAutoLogin([DataService? dataService]) async {
     stopHeartbeatCheck();
     dataService?.clearUserData();
@@ -171,7 +195,7 @@ class AuthService extends ChangeNotifier {
     return false;
   }
 
-  // 3. 백엔드 서버 100% 정식 로그인 (POST /auth/login)
+  /// 4. 사용자 로그인 (POST /auth/login)
   Future<LoginResult> login(String id, String password, {bool force = false, DataService? dataService}) async {
     try {
       stopHeartbeatCheck();
@@ -200,7 +224,6 @@ class AuthService extends ChangeNotifier {
         await prefs.setString(_tokenKey, accessToken!);
         await prefs.setString(_savedUserKey, id.trim());
 
-        // 백엔드 DB에서 정식 프로필 수신
         final profileSuccess = await reloadUserProfile(dataService);
         if (profileSuccess) {
           startHeartbeatCheck();
@@ -238,7 +261,7 @@ class AuthService extends ChangeNotifier {
     }
   }
 
-  // 4. 백엔드 서버 회원가입 (POST /auth/register)
+  /// 5. 회원가입 (POST /auth/register)
   Future<RegisterResult> register({
     required String email,
     required String password,
@@ -298,7 +321,7 @@ class AuthService extends ChangeNotifier {
     return false;
   }
 
-  // [관리자 전용] 5. 전체 유저 목록 수신 API (GET /admin/users)
+  /// [관리자 전용] 6. 전체 사용자 목록 조회 (GET /admin/users)
   Future<List<UserModel>> fetchAdminUsers([DataService? dataService]) async {
     if (accessToken == null || accessToken!.isEmpty) return [];
     try {
@@ -358,7 +381,7 @@ class AuthService extends ChangeNotifier {
     return [];
   }
 
-  // [관리자 전용] 6. 특정 유저 훈련 리포트 목록 수신 API (GET /admin/users/{user_id}/reports)
+  /// [관리자 전용] 7. 특정 수습생 훈련 리포트 목록 조회 (GET /admin/users/{user_id}/reports)
   Future<List<PracticeReport>> fetchAdminUserReports(int userId, [DataService? dataService]) async {
     if (accessToken == null || accessToken!.isEmpty) return [];
     try {
@@ -381,7 +404,7 @@ class AuthService extends ChangeNotifier {
     return [];
   }
 
-  // [관리자 전용] 7. 특정 유저 계정 삭제 API (DELETE /admin/users/{user_id})
+  /// [관리자 전용] 8. 수습생 계정 삭제 (DELETE /admin/users/{user_id})
   Future<bool> deleteAdminUser(int userId) async {
     if (accessToken == null || accessToken!.isEmpty) return false;
     try {
@@ -403,7 +426,7 @@ class AuthService extends ChangeNotifier {
     return false;
   }
 
-  // [관리자 전용] 8. 유저 훈련 리포트 피드백 코멘트 작성/수정 (PUT /admin/reports/{report_id}/comment)
+  /// [관리자 전용] 9. 훈련 결과 피드백 코멘트 등록/수정 (PUT /admin/reports/{report_id}/comment)
   Future<bool> updateAdminReportComment(int reportId, String comment) async {
     if (accessToken == null || accessToken!.isEmpty) return false;
     try {
@@ -428,7 +451,7 @@ class AuthService extends ChangeNotifier {
     return false;
   }
 
-  // [관리자 전용] 8-1. 유저의 특정 훈련 리포트 강제 삭제 (DELETE /admin/reports/{report_id})
+  /// [관리자 전용] 10. 특정 훈련 리포트 강제 삭제 (DELETE /admin/reports/{report_id})
   Future<bool> deleteAdminReport(int reportId) async {
     if (accessToken == null || accessToken!.isEmpty) return false;
     try {
@@ -450,7 +473,7 @@ class AuthService extends ChangeNotifier {
     return false;
   }
 
-  // 9. 로그아웃 (서버 세션 해제 및 토큰 삭제)
+  /// 11. 로그아웃 (서버 세션 초기화 및 로컬 토큰 정리)
   Future<void> logout([DataService? dataService]) async {
     stopHeartbeatCheck();
     if (accessToken != null && accessToken!.isNotEmpty) {
