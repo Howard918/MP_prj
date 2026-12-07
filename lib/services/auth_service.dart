@@ -199,6 +199,48 @@ class AuthService extends ChangeNotifier {
     return false;
   }
 
+  /// 4-1. 유저 이름 변경 (PUT /users/me)
+  Future<bool> updateUserName(String newName) async {
+    final cleanName = newName.trim();
+    if (cleanName.isEmpty || currentUser == null) return false;
+
+    if (accessToken != null && accessToken!.isNotEmpty) {
+      try {
+        final response = await http.put(
+          Uri.parse('$baseUrl/users/me'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $accessToken',
+          },
+          body: jsonEncode({'name': cleanName}),
+        ).timeout(const Duration(seconds: 4));
+
+        if (response.statusCode == 200) {
+          final userData = jsonDecode(utf8.decode(response.bodyBytes));
+          currentUser = UserModel.fromJson(userData);
+          notifyListeners();
+          return true;
+        }
+      } catch (e) {
+        debugPrint('유저 이름 변경 통신 실패: $e');
+      }
+    }
+
+    // 로컬 상태 폴백 업데이트
+    currentUser = UserModel(
+      id: currentUser!.id,
+      email: currentUser!.email,
+      name: cleanName,
+      role: currentUser!.role,
+      password: currentUser!.password,
+      totalSessions: currentUser!.totalSessions,
+      weaknessCategories: currentUser!.weaknessCategories,
+      averageScore: currentUser!.averageScore,
+    );
+    notifyListeners();
+    return true;
+  }
+
   /// 4. 사용자 로그인 (POST /auth/login)
   Future<LoginResult> login(String id, String password, {bool force = false, DataService? dataService}) async {
     try {

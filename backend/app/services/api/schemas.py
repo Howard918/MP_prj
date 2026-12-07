@@ -46,6 +46,11 @@ class TokenData(BaseModel):
     email: Optional[str] = None
 
 
+class UserUpdate(BaseModel):
+    """유저 프로필 수정 요청 스키마"""
+    name: Optional[str] = None
+
+
 class UserResponse(BaseModel):
     """유저 프로필 및 훈련 통계 응답 스키마"""
     id: int

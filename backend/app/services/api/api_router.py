@@ -18,7 +18,7 @@ import uuid
 from ...core.database import get_db, User, PracticeReportModel, ScenarioModel, FieldCaseModel, ReferenceModel, CategoryModel
 from ...core.security import get_password_hash, verify_password, create_access_token, get_current_user, get_current_admin_user
 from .schemas import (
-    UserCreate, UserLogin, UserResponse, Token,
+    UserCreate, UserLogin, UserResponse, UserUpdate, Token,
     PracticeReportCreate, PracticeReportResponse, AdminCommentUpdate,
     ScenarioCreate, ScenarioResponse, OfficialReferenceSchema, CategoryCreate, CategoryResponse,
     FieldCaseCreate, FieldCaseResponse
@@ -117,6 +117,23 @@ def get_my_profile(
 ):
     """현재 로그인한 유저 프로필 조회"""
     active_user = get_current_active_device_user(device_id, current_user, db)
+    return active_user
+
+
+@users_router.put("/me", response_model=UserResponse)
+def update_my_profile(
+    user_update: UserUpdate,
+    device_id: Optional[str] = None,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """현재 로그인한 유저 프로필(이름 등) 수정"""
+    active_user = get_current_active_device_user(device_id, current_user, db)
+    if user_update.name and user_update.name.strip():
+        active_user.name = user_update.name.strip()
+        db.add(active_user)
+        db.commit()
+        db.refresh(active_user)
     return active_user
 
 

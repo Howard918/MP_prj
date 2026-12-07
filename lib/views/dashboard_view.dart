@@ -989,12 +989,15 @@ class _DashboardState extends ConsumerState<Dashboard> {
             Padding(
               padding: const EdgeInsets.only(right: 8.0),
               child: Center(
-                child: Chip(
-                  avatar: Icon(isAdmin ? Icons.admin_panel_settings : Icons.person, size: 16),
+                child: ActionChip(
+                  avatar: Icon(isAdmin ? Icons.admin_panel_settings : Icons.person, size: 16, color: const Color(0xff146b59)),
                   label: Text(
-                    '${authService.currentUser?.name ?? "사용자"} (${isAdmin ? "관리자" : "일반"})',
-                    style: const TextStyle(fontSize: 12),
+                    authService.currentUser?.name ?? "사용자",
+                    style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.bold, color: Color(0xff146b59)),
                   ),
+                  backgroundColor: const Color(0xff146b59).withValues(alpha: 0.1),
+                  side: BorderSide.none,
+                  onPressed: () => _showMyProfileBottomSheet(authService),
                 ),
               ),
             ),
@@ -1104,6 +1107,178 @@ class _DashboardState extends ConsumerState<Dashboard> {
         ),
         floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
         floatingActionButton: _buildSearchFABWrapper(tab != 4),
+      ),
+    );
+  }
+
+  void _showMyProfileBottomSheet(AuthService authService) {
+    final user = authService.currentUser;
+    if (user == null) return;
+
+    final nameController = TextEditingController(text: user.name);
+    bool isSaving = false;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => Padding(
+          padding: EdgeInsets.only(
+            left: 20,
+            right: 20,
+            top: 20,
+            bottom: MediaQuery.of(ctx).viewInsets.bottom + 20,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  CircleAvatar(
+                    radius: 22,
+                    backgroundColor: const Color(0xff146b59).withValues(alpha: 0.1),
+                    child: Icon(
+                      user.isAdmin ? Icons.admin_panel_settings : Icons.person,
+                      color: const Color(0xff146b59),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              user.name,
+                              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18),
+                            ),
+                            const SizedBox(width: 8),
+                            Chip(
+                              label: Text(
+                                user.isAdmin ? '관리자' : '수습생',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.bold,
+                                  color: user.isAdmin ? Colors.indigo : const Color(0xff146b59),
+                                ),
+                              ),
+                              backgroundColor: user.isAdmin ? Colors.indigo.shade50 : const Color(0xff146b59).withValues(alpha: 0.1),
+                              visualDensity: VisualDensity.compact,
+                              side: BorderSide.none,
+                            ),
+                          ],
+                        ),
+                        Text(
+                          user.email,
+                          style: const TextStyle(color: Colors.grey, fontSize: 13),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    icon: const Icon(Icons.close),
+                    onPressed: () => Navigator.pop(ctx),
+                  ),
+                ],
+              ),
+              const Divider(height: 24),
+
+              // 훈련 정보 요약 카드
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: Colors.grey.shade100,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceAround,
+                  children: [
+                    Column(
+                      children: [
+                        const Text('총 훈련 횟수', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                        const SizedBox(height: 2),
+                        Text('${user.totalSessions}회', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                      ],
+                    ),
+                    Container(height: 28, width: 1, color: Colors.grey.shade300),
+                    Column(
+                      children: [
+                        const Text('평균 대처 점수', style: TextStyle(fontSize: 12, color: Colors.grey)),
+                        const SizedBox(height: 2),
+                        Text('${user.averageScore}점', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xff146b59))),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 20),
+
+              const Text('이름(성함) 변경', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+              const SizedBox(height: 8),
+              TextField(
+                controller: nameController,
+                decoration: const InputDecoration(
+                  labelText: '새 이름 입력',
+                  hintText: '변경할 이름을 입력하세요',
+                  border: OutlineInputBorder(),
+                  prefixIcon: Icon(Icons.edit_outlined),
+                ),
+              ),
+              const SizedBox(height: 18),
+
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  style: FilledButton.styleFrom(
+                    backgroundColor: const Color(0xff146b59),
+                    padding: const EdgeInsets.symmetric(vertical: 12),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  onPressed: isSaving
+                      ? null
+                      : () async {
+                          final newName = nameController.text.trim();
+                          if (newName.isEmpty) return;
+
+                          setModalState(() => isSaving = true);
+                          final success = await authService.updateUserName(newName);
+
+                          if (ctx.mounted) {
+                            Navigator.pop(ctx);
+                          }
+
+                          if (mounted) {
+                            if (success) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('✨ 이름이 성공적으로 변경되었습니다!')),
+                              );
+                              setState(() {}); // 상단 AppBar 이름 즉시 리프레시
+                            } else {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(content: Text('이름 변경 중 오류가 발생했습니다.')),
+                              );
+                            }
+                          }
+                        },
+                  icon: isSaving
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        )
+                      : const Icon(Icons.check, size: 18),
+                  label: Text(isSaving ? '저장 중...' : '이름 변경 저장'),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
