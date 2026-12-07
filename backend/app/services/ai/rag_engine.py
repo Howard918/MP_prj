@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 
 from ...core.config import settings
 from ...core.database import SessionLocal, ScenarioModel
-from ...core.security import _call_openai_api_sync
+from ...core.openai_client import _call_openai_api_sync
 
 
 def extract_docx_paragraphs(docx_path: str) -> List[str]:

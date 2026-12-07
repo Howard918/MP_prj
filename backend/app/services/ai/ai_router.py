@@ -11,12 +11,15 @@
 """
 
 from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel
+from typing import List, Optional
 from sqlalchemy.orm import Session
 import json
 import asyncio
 
 from ...core.database import get_db, User, ScenarioModel
-from ...core.security import get_current_user, _call_openai_api_sync
+from ...core.security import get_current_user
+from ...core.openai_client import _call_openai_api_sync
 from ..api.schemas import ChatMessageSchema, SearchRequest, RagResponseSchema, GenerateScenarioRequest
 from .rag_engine import vector_store
 
