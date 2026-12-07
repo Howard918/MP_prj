@@ -133,10 +133,13 @@ def create_practice_report(
     report_date = report_in.date_time if report_in.date_time else datetime.utcnow()
     dialogue_data = [msg.dict() for msg in report_in.dialogue_history]
 
+    category_val = report_in.category if report_in.category and report_in.category.strip() else "고객 서비스"
+
     new_report = PracticeReportModel(
         user_id=active_user.id,
         scenario_id=report_in.scenario_id,
         scenario_title=report_in.scenario_title,
+        category=category_val,
         industry=report_in.industry,
         date_time=report_date,
         score=report_in.score,
