@@ -711,6 +711,12 @@ class DataService extends ChangeNotifier {
 
         if (response.statusCode == 201) {
           debugPrint('백엔드 DB에 훈련 리포트 저장 성공!');
+          try {
+            final createdReport = PracticeReport.fromJson(json.decode(utf8.decode(response.bodyBytes)));
+            practiceReports.removeWhere((r) => r.id == report.id);
+            practiceReports.insert(0, createdReport);
+            _saveToLocalPrefs();
+          } catch (_) {}
           await _fetchReportsInternal(token, baseUrl);
         }
       } catch (e) {
