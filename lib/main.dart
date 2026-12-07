@@ -1,9 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'core/config.dart';
+import 'core/navigation.dart';
 import 'views/login_view.dart';
-
-final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
 /// ============================================================================
 /// [앱 메인 엔트리포인트] main.dart (프로젝트명: KNOW-HOW)
