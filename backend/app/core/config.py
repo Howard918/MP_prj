@@ -21,6 +21,7 @@ class Settings(BaseSettings):
     DATABASE_URL: str = "sqlite:///./sql_app.db"
     OPENAI_API_KEY: str = ""
     ALLOWED_ORIGINS: str = "*"
+    DB_FALLBACK_TO_SQLITE: bool = True
 
     class Config:
         env_file = ".env"

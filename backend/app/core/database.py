@@ -36,7 +36,13 @@ try:
         conn.execute(text("SELECT 1"))
     print(f"Database connected successfully using: {db_url.split('@')[-1] if '@' in db_url else db_url}")
 except Exception as e:
-    print(f"⚠️ DB 접속 실패 ({e}). 기본 SQLite DB(sqlite:///./sql_app.db)로 자동 안전 전환합니다.")
+    if not settings.DB_FALLBACK_TO_SQLITE:
+        print(f"❌ [DB 접속 오류] DATABASE_URL 연결에 실패하였으며, DB_FALLBACK_TO_SQLITE=false 설정에 따라 예외를 발생시킵니다: {e}")
+        raise e
+    print("=" * 70)
+    print(f"⚠️ [데이터베이스 경고] 지정된 DATABASE_URL 접속 실패 ({e}).")
+    print("⚠️ DB_FALLBACK_TO_SQLITE=true 설정에 따라 로컬 SQLite DB(sqlite:///./sql_app.db)로 임시 안전 전환합니다!")
+    print("=" * 70)
     db_url = "sqlite:///./sql_app.db"
     engine = create_engine(
         db_url,
