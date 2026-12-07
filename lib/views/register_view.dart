@@ -202,22 +202,7 @@ class _RegisterViewState extends ConsumerState<RegisterView> with SingleTickerPr
                 // 5. 역할/권한 선택 (수습생 vs 관리자)
                 const Text('계정 권한 역할 선택', style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold)),
                 const SizedBox(height: 8),
-                SegmentedButton<String>(
-                  segments: const [
-                    ButtonSegment(
-                      value: 'user',
-                      label: Text('일반 수습생'),
-                      icon: Icon(Icons.person),
-                    ),
-                    ButtonSegment(
-                      value: 'admin',
-                      label: Text('매장 점주(관리자)'),
-                      icon: Icon(Icons.admin_panel_settings),
-                    ),
-                  ],
-                  selected: {selectedRole},
-                  onSelectionChanged: (val) => setState(() => selectedRole = val.first),
-                ),
+
 
                 // 에러 발생 시 흔들리는 경고 창
                 if (errorMessage != null) ...[
