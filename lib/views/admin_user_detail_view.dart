@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../models/user_model.dart';
-import '../models/practice_report.dart';
+import '../core/models.dart';
 import '../services/auth_service.dart';
 import '../services/data_service.dart';
 
@@ -89,7 +88,7 @@ class _AdminUserDetailViewState extends ConsumerState<AdminUserDetailView> {
 
               final authService = ref.read(authServiceProvider);
               final dataService = ref.read(dataServiceProvider);
-              final reportDbId = int.tryParse(report.id);
+              final reportDbId = int.tryParse(report.id.toString());
 
               if (reportDbId != null) {
                 final success = await authService.updateAdminReportComment(reportDbId, newComment);
@@ -98,7 +97,7 @@ class _AdminUserDetailViewState extends ConsumerState<AdminUserDetailView> {
                     report.adminComment = newComment;
                   });
                   // 해당 수습생 유저에게 [리포트 탭 🔴] 알림 트리거!
-                  dataService.setAdminReportComment(report.id, newComment, widget.user.id);
+                  dataService.setAdminReportComment(report.id.toString(), newComment, widget.user.id.toString());
 
                   if (mounted) {
                     ScaffoldMessenger.of(context).showSnackBar(
@@ -113,7 +112,7 @@ class _AdminUserDetailViewState extends ConsumerState<AdminUserDetailView> {
               setState(() {
                 report.adminComment = newComment;
               });
-              dataService.setAdminReportComment(report.id, newComment, widget.user.id);
+              dataService.setAdminReportComment(report.id.toString(), newComment, widget.user.id.toString());
               if (mounted) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(content: Text('관리자 피드백 코멘트가 반영되었으며 해당 유저에게 알림이 전송되었습니다.')),
@@ -128,7 +127,7 @@ class _AdminUserDetailViewState extends ConsumerState<AdminUserDetailView> {
   }
 
   void _confirmDeleteReport(PracticeReport report) {
-    final int reportDbId = int.tryParse(report.id) ?? -1;
+    final int reportDbId = report.id;
     showDialog<void>(
       context: context,
       builder: (ctx) => AlertDialog(

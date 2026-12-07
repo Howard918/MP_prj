@@ -1,36 +1,41 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../models/rag_result.dart';
+import '../core/models.dart';
 import '../services/openai_service.dart';
 import '../services/auth_service.dart';
+import '../services/data_service.dart';
 import 'document_preview_view.dart';
+import 'session_setup_view.dart';
 
 class RagChatMessage {
   final String role; // 'user' or 'ai'
   final String text;
   final List<RagReference> references;
+  final List<String> relatedScenarioIds;
   final bool isError;
-  RagChatMessage({required this.role, required this.text, this.references = const [], this.isError = false});
+
+  RagChatMessage({
+    required this.role,
+    required this.text,
+    this.references = const [],
+    this.relatedScenarioIds = const [],
+    this.isError = false,
+  });
 }
 
 class RagChatViewModel extends ChangeNotifier {
   final OpenAIService _openAIService = OpenAIService();
   
-  // 현재 화면에 표시되는 메시지 리스트
   List<RagChatMessage> currentMessages = [];
-  
-  // 직전 검색 결과 히스토리 보관함
   List<RagChatMessage> previousMessages = [];
-  
   bool isLoading = false;
 
   bool get hasPreviousResult => previousMessages.isNotEmpty;
 
-  // 1. 🌟 새로운 검색 시작 (이전 검색 히스토리를 깔끔히 보관하고 새 화면으로 생성)
+  /// 1. 신규 RAG 검색 시작
   Future<void> startNewSearch(String query, String baseUrl, String? token) async {
     if (query.trim().isEmpty) return;
 
-    // 현재 완료된 검색 건이 있다면 직전 검색 히스토리로 보관
     if (currentMessages.isNotEmpty) {
       previousMessages = List.from(currentMessages);
     }
@@ -41,8 +46,12 @@ class RagChatViewModel extends ChangeNotifier {
 
     try {
       final res = await _openAIService.searchAssistant(query, baseUrl, token);
-      currentMessages.add(RagChatMessage(role: 'ai', text: res.answer, references: res.references));
-      // 백업 보관함 갱신
+      currentMessages.add(RagChatMessage(
+        role: 'ai',
+        text: res.answer,
+        references: res.references,
+        relatedScenarioIds: res.relatedScenarioIds,
+      ));
       previousMessages = List.from(currentMessages);
     } catch (e) {
       currentMessages.add(RagChatMessage(role: 'ai', text: '검색 중 오류가 발생했습니다.', isError: true));
@@ -52,7 +61,7 @@ class RagChatViewModel extends ChangeNotifier {
     }
   }
 
-  // 2. 📋 직전 검색 결과 화면 복원
+  /// 2. 직전 검색 결과 화면 복원
   void restorePreviousSearch() {
     if (previousMessages.isNotEmpty) {
       currentMessages = List.from(previousMessages);
@@ -60,7 +69,7 @@ class RagChatViewModel extends ChangeNotifier {
     }
   }
 
-  // 3. 💬 열린 바텀시트 내부에서 연이어 질문하기 (동일 세션 유지)
+  /// 3. 연이어 추가 질문하기
   Future<void> sendFollowUpQuery(String query, String baseUrl, String? token) async {
     if (query.trim().isEmpty) return;
 
@@ -70,7 +79,12 @@ class RagChatViewModel extends ChangeNotifier {
 
     try {
       final res = await _openAIService.searchAssistant(query, baseUrl, token);
-      currentMessages.add(RagChatMessage(role: 'ai', text: res.answer, references: res.references));
+      currentMessages.add(RagChatMessage(
+        role: 'ai',
+        text: res.answer,
+        references: res.references,
+        relatedScenarioIds: res.relatedScenarioIds,
+      ));
       previousMessages = List.from(currentMessages);
     } catch (e) {
       currentMessages.add(RagChatMessage(role: 'ai', text: '검색 중 오류가 발생했습니다.', isError: true));
@@ -135,8 +149,8 @@ class _RagChatBottomSheetState extends ConsumerState<RagChatBottomSheet> {
   @override
   Widget build(BuildContext context) {
     final viewModel = ref.watch(ragChatViewModelProvider);
+    final dataService = ref.watch(dataServiceProvider);
 
-    // 새 메시지가 추가되면 스크롤 하단으로 이동
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (viewModel.currentMessages.isNotEmpty || viewModel.isLoading) {
         _scrollToBottom();
@@ -196,7 +210,46 @@ class _RagChatBottomSheetState extends ConsumerState<RagChatBottomSheet> {
                 
                 final msg = viewModel.currentMessages[index];
                 final isUser = msg.role == 'user';
-                
+
+                // 💡 AI RAG 벡터 검색 및 시맨틱 정밀 조합 기반 연관 상황극 바인딩
+                final List<RoleplayScenario> relatedScenarios = [];
+                if (!isUser) {
+                  final lowerAnswer = msg.text.toLowerCase();
+                  final lowerQuery = viewModel.currentMessages.isNotEmpty
+                      ? viewModel.currentMessages.first.text.toLowerCase()
+                      : '';
+
+                  for (final s in dataService.scenarioStore) {
+                    if (!s.isPublished) continue;
+
+                    final sId = s.id.trim().toLowerCase();
+
+                    // 1. AI RAG 수신 ID 매칭
+                    final bool isIdMatched = msg.relatedScenarioIds.any((relId) {
+                      final cleanRelId = relId.trim().toLowerCase().replaceAll('scenario_', '');
+                      return cleanRelId == sId || sId == cleanRelId;
+                    });
+
+                    // 2. 질문 또는 답변에 시나리오 제목 핵심 단어(알레르기, 품절, 환불 등) 명시적 포함 매칭
+                    final lowerTitle = s.title.toLowerCase();
+                    final titleWords = lowerTitle.split(RegExp(r'[\s,._/]+')).where((w) => w.length >= 2);
+                    bool isTitleMatched = false;
+                    for (final word in titleWords) {
+                      if (word == '안내' || word == '대응' || word == '수칙' || word == '상황' || word == '관련' || word == '처리') continue;
+                      if (lowerQuery.contains(word) || lowerAnswer.contains(word)) {
+                        isTitleMatched = true;
+                        break;
+                      }
+                    }
+
+                    if (isIdMatched || isTitleMatched) {
+                      if (!relatedScenarios.contains(s)) {
+                        relatedScenarios.add(s);
+                      }
+                    }
+                  }
+                }
+
                 return Align(
                   alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
                   child: Container(
@@ -220,9 +273,11 @@ class _RagChatBottomSheetState extends ConsumerState<RagChatBottomSheet> {
                             height: 1.4,
                           ),
                         ),
+
+                        // 1. 📖 참고 매뉴얼 문서 칩
                         if (msg.references.isNotEmpty) ...[
                           const SizedBox(height: 12),
-                          const Text('참고 문서', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
+                          const Text('참고 매뉴얼 문서', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Colors.grey)),
                           const SizedBox(height: 6),
                           Wrap(
                             spacing: 6,
@@ -234,7 +289,6 @@ class _RagChatBottomSheetState extends ConsumerState<RagChatBottomSheet> {
                               backgroundColor: Colors.indigo.shade50,
                               side: BorderSide(color: Colors.indigo.shade200),
                               onPressed: () {
-                                // 💡 백엔드 RAG 인용 URL에서 문서 docId 동적 파싱 (ArgumentError 예외 안전 방어)
                                 String rawSegment = ref.url.split('/').last;
                                 if (rawSegment.isEmpty) {
                                   rawSegment = ref.id;
@@ -247,7 +301,7 @@ class _RagChatBottomSheetState extends ConsumerState<RagChatBottomSheet> {
                                   try {
                                     docId = Uri.decodeFull(rawSegment);
                                   } catch (_) {
-                                    docId = rawSegment; // 예외 발생 시 원본 문자열 안전 사용
+                                    docId = rawSegment;
                                   }
                                 }
 
@@ -270,7 +324,40 @@ class _RagChatBottomSheetState extends ConsumerState<RagChatBottomSheet> {
                               },
                             )).toList(),
                           ),
-                        ]
+                        ],
+
+                        // 2. 🎬 AI 추천 연관 상황극 바로 실습하기 칩
+                        if (relatedScenarios.isNotEmpty) ...[
+                          const SizedBox(height: 12),
+                          const Row(
+                            children: [
+                              Icon(Icons.play_circle_fill_rounded, size: 16, color: Color(0xff146b59)),
+                              SizedBox(width: 4),
+                              Text('AI 추천 연관 상황극 바로 실습하기', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xff146b59))),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
+                            children: relatedScenarios.map((scenario) => ActionChip(
+                              padding: const EdgeInsets.symmetric(horizontal: 4),
+                              avatar: const Icon(Icons.sports_esports_rounded, size: 15, color: Color(0xff146b59)),
+                              label: Text('실습: ${scenario.title}', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.bold, color: Color(0xff146b59))),
+                              backgroundColor: Colors.teal.shade50,
+                              side: BorderSide(color: Colors.teal.shade200),
+                              onPressed: () {
+                                Navigator.pop(context); // 바텀시트 닫기
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => SessionSetupView(scenario: scenario),
+                                  ),
+                                );
+                              },
+                            )).toList(),
+                          ),
+                        ],
                       ],
                     ),
                   ),
@@ -279,7 +366,7 @@ class _RagChatBottomSheetState extends ConsumerState<RagChatBottomSheet> {
             ),
           ),
           const SizedBox(height: 8),
-          // Chat input inside the bottom sheet
+
           Container(
             constraints: const BoxConstraints(minHeight: 48, maxHeight: 120),
             decoration: BoxDecoration(

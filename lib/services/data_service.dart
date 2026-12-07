@@ -4,12 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
-import '../models/roleplay_scenario.dart';
-import '../models/official_reference.dart';
-import '../models/practice_report.dart';
-import '../models/field_case.dart';
-import '../models/user_model.dart';
-import '../config/api_config.dart';
+import '../core/models.dart';
+import '../core/config.dart';
 
 final dataServiceProvider = ChangeNotifierProvider<DataService>((ref) => DataService());
 
@@ -44,7 +40,7 @@ class DataService extends ChangeNotifier {
   // 🔴 관리자용: DB에 새로 등록된 검토 대기(pending) 현장 사례 중 관리자가 열람하지 않은 항목 존재 여부 동적 연산
   bool get hasUnreadCaseReview {
     final pendingCases = fieldCaseStore.where(
-      (c) => c.status == FieldCaseStatus.pending && !c.isConvertedToScenario
+      (c) => c.status == 'pending' && !c.isConvertedToScenario
     ).toList();
 
     if (pendingCases.isEmpty) return false;
@@ -59,7 +55,7 @@ class DataService extends ChangeNotifier {
 
   // 🔴 리포트 탭 알림: 완료된 훈련 리포트 중 유저가 열람하지 않은(NEW 🔴) 항목이 남아있는 경우
   bool get hasUnreadReport {
-    return practiceReports.any((r) => isReportNew(r.id));
+    return practiceReports.any((r) => isReportNew(r.id.toString()));
   }
 
   void _initManualDocs() {
@@ -272,7 +268,7 @@ class DataService extends ChangeNotifier {
         final serverReports = jsonList.map((j) => PracticeReport.fromJson(j)).toList();
         
         // 로컬 리포트와 병합
-        final Map<String, PracticeReport> map = {for (var r in practiceReports) r.id: r};
+        final Map<int, PracticeReport> map = {for (var r in practiceReports) r.id: r};
         for (final r in serverReports) {
           map[r.id] = r;
         }
@@ -478,13 +474,13 @@ class DataService extends ChangeNotifier {
 
   bool isScenarioReportsNew(String scenarioId) {
     final reports = getReportsForScenario(scenarioId);
-    return reports.any((r) => isReportNew(r.id));
+    return reports.any((r) => isReportNew(r.id.toString()));
   }
 
   void markReportsAsReadForScenario(String scenarioId) {
     final reports = getReportsForScenario(scenarioId);
     for (final r in reports) {
-      markReportAsRead(r.id);
+      markReportAsRead(r.id.toString());
     }
   }
 
@@ -505,7 +501,7 @@ class DataService extends ChangeNotifier {
   }
 
   bool hasUnreadAdminUserReports(List<UserModel> users) {
-    return users.any((u) => isTraineeReportNew(u.id));
+    return users.any((u) => isTraineeReportNew(u.id.toString()));
   }
 
   void markTraineeReportAsInspected(String traineeUserId) async {
@@ -520,7 +516,7 @@ class DataService extends ChangeNotifier {
 
   void clearCaseReviewNotification() async {
     final pendingCases = fieldCaseStore.where(
-      (c) => c.status == FieldCaseStatus.pending && !c.isConvertedToScenario
+      (c) => c.status == 'pending' && !c.isConvertedToScenario
     ).toList();
 
     bool changed = false;
@@ -693,7 +689,7 @@ class DataService extends ChangeNotifier {
 
   // --- 훈련 리포트 CRUD ---
   void addPracticeReport(PracticeReport report, {String? token, String? baseUrl}) async {
-    final index = practiceReports.indexWhere((r) => r.id.trim() == report.id.trim());
+    final index = practiceReports.indexWhere((r) => r.id == report.id);
     if (index != -1) {
       practiceReports[index] = report;
     } else {
@@ -726,7 +722,7 @@ class DataService extends ChangeNotifier {
   void addReport(PracticeReport report, {String? token, String? baseUrl}) => addPracticeReport(report, token: token, baseUrl: baseUrl);
 
   void setAdminReportComment(String reportId, String comment, String targetUserId, {String? token, String? baseUrl}) async {
-    final index = practiceReports.indexWhere((r) => r.id == reportId);
+    final index = practiceReports.indexWhere((r) => r.id.toString() == reportId.toString());
     if (index != -1) {
       practiceReports[index].adminComment = comment.trim();
       _saveToLocalPrefs();
@@ -753,7 +749,7 @@ class DataService extends ChangeNotifier {
   }
 
   void deleteReport(String reportId, {String? token, String? baseUrl}) async {
-    practiceReports.removeWhere((r) => r.id == reportId);
+    practiceReports.removeWhere((r) => r.id.toString() == reportId.toString());
     _saveToLocalPrefs();
     notifyListeners();
 
@@ -782,7 +778,7 @@ class DataService extends ChangeNotifier {
 
     // 💡 DB user_id(정수 PK 또는 문자열 계정 ID)와 100% 엄격 대조된 본인 리포트만 반환
     return practiceReports.where((r) {
-      final rUid = r.userId.trim();
+      final rUid = r.userId.toString();
       if (rUid.isEmpty) return false;
       return rUid == uid || (dbIdStr.isNotEmpty && rUid == dbIdStr);
     }).toList();
@@ -862,7 +858,7 @@ class DataService extends ChangeNotifier {
   void markCaseAsConverted(String caseId, {String? token, String? baseUrl}) async {
     final index = fieldCaseStore.indexWhere((c) => c.id == caseId);
     if (index != -1) {
-      fieldCaseStore[index].status = FieldCaseStatus.approved;
+      fieldCaseStore[index].status = 'approved';
       fieldCaseStore[index].isConvertedToScenario = true;
       _saveToLocalPrefs();
       notifyListeners();

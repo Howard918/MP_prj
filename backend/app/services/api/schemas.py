@@ -1,19 +1,11 @@
 """
 ===============================================================================
-[모듈 개요] Pydantic 요청/응답 직렬화 스키마 모듈 (schemas.py)
+[서비스 DTO 모듈] Pydantic 요청/응답 직렬화 스키마 모듈 (schemas.py)
 ===============================================================================
 
 1. 주요 역할:
-   - 클라이언트(Flutter)와 FastAPI 백엔드 간에 오고가는 HTTP 요청 및 응답 JSON 데이터의
-     유효성 검증(Validation) 및 데이터 변환/직렬화(Serialization)를 수행합니다.
-   - Pydantic v2 기반 스키마로 구성되어 있으며, ORM 모델과의 자동 매핑을 위해 `from_attributes=True`를 제공합니다.
-
-2. 전체 스키마 그룹:
-   - 인증 및 토큰 그룹: UserCreate, UserLogin, Token, TokenData, UserResponse
-   - 훈련 리포트 그룹: PracticeReportCreate, PracticeReportResponse, AdminCommentUpdate
-   - 시나리오 및 카테고리 그룹: ScenarioCreate, ScenarioResponse, CategoryCreate, CategoryResponse
-   - 현장 사례 그룹: FieldCaseCreate, FieldCaseResponse
-   - AI 어시스턴트 및 RAG / AI 시나리오 자동 생성 그룹: SearchRequest, RagReferenceSchema, RagResponseSchema, GenerateScenarioRequest
+   - 클라이언트(Flutter)와 FastAPI 백엔드 간 오고가는 HTTP 요청 및 응답 JSON 데이터의
+     유효성 검증(Validation) 및 DTO 직렬화(Serialization)를 수행합니다.
 ===============================================================================
 """
 
@@ -35,7 +27,7 @@ class UserCreate(BaseModel):
 
 
 class UserLogin(BaseModel):
-    """로그인 요청 스키마 (다중 기기 검증용 device_id 및 force 옵션 포함)"""
+    """로그인 요청 스키마"""
     email: str
     password: str
     device_id: str
@@ -55,7 +47,7 @@ class TokenData(BaseModel):
 
 
 class UserResponse(BaseModel):
-    """유저 프로필 및 훈련 통계 데이터 응답 스키마"""
+    """유저 프로필 및 훈련 통계 응답 스키마"""
     id: int
     email: str
     name: str
@@ -208,7 +200,7 @@ class FieldCaseResponse(BaseModel):
 
 
 # =============================================================================
-# [5. AI RAG 및 AI 시나리오 자동 생성 스키마]
+# [5. AI RAG 및 시나리오 자동 생성 스키마]
 # =============================================================================
 
 class SearchRequest(BaseModel):
@@ -225,9 +217,10 @@ class RagReferenceSchema(BaseModel):
 
 
 class RagResponseSchema(BaseModel):
-    """RAG AI 답변 및 참조 문서 목록 응답 스키마"""
+    """RAG AI 답변, 참조 문서 목록 및 연관 시나리오 ID 응답 스키마"""
     answer: str
     references: List[RagReferenceSchema]
+    related_scenario_ids: Optional[List[str]] = []
 
 
 class GenerateScenarioRequest(BaseModel):

@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../models/field_case.dart';
-import '../models/roleplay_scenario.dart';
+import '../core/models.dart';
 import '../services/auth_service.dart';
 import '../services/data_service.dart';
 import '../services/openai_service.dart';
@@ -62,6 +61,13 @@ class _ScenarioFormState extends ConsumerState<ScenarioForm> {
     while (actionControllers.length < 3) {
       actionControllers.add(TextEditingController());
     }
+
+    // 💡 현장 사례 기반 시나리오 변환 진입 시, 즉시 AI 분석을 실행하여 입력란 자동 채우기
+    if (widget.fromCase != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _generateScenarioWithAi();
+      });
+    }
   }
 
   @override
@@ -78,19 +84,25 @@ class _ScenarioFormState extends ConsumerState<ScenarioForm> {
 
   /// 💡 AI Function Call 기반 보고 상황 분석 및 시나리오/내부 매뉴얼 자동 추천 함수
   Future<void> _generateScenarioWithAi() async {
-    final currentTitle = title.text.trim();
-    final currentSituation = situation.text.trim();
+    String promptText = '';
 
-    if (currentTitle.isEmpty || currentSituation.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('AI 분석을 위해 상황극 제목과 상황 상세 설명을 모두 입력해 주세요.')),
-      );
-      return;
-    }
+    if (widget.fromCase != null) {
+      final cTitle = widget.fromCase!.title.trim();
+      final cSituation = widget.fromCase!.situation.trim();
+      final cDetails = widget.fromCase!.responseDetails.trim();
+      promptText = '제목: $cTitle\n상황 상세 설명: $cSituation\n수습생 응대 조치: $cDetails';
+    } else {
+      final currentTitle = title.text.trim();
+      final currentSituation = situation.text.trim();
 
-    String promptText = '제목: $currentTitle\n상황 상세 설명: $currentSituation';
-    if (widget.fromCase != null && widget.fromCase!.responseDetails.isNotEmpty) {
-      promptText += '\n수습생 응대 조치: ${widget.fromCase!.responseDetails}';
+      if (currentTitle.isEmpty || currentSituation.isEmpty) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('AI 분석을 위해 상황극 제목과 상황 상세 설명을 모두 입력해 주세요.')),
+        );
+        return;
+      }
+
+      promptText = '제목: $currentTitle\n상황 상세 설명: $currentSituation';
     }
 
     setState(() {
@@ -147,8 +159,11 @@ class _ScenarioFormState extends ConsumerState<ScenarioForm> {
         final docMsg = selectedReferences.isNotEmpty
             ? '연관 내부 매뉴얼 (${selectedReferences.length}개)'
             : '연관 매뉴얼 선택 없음 (선택사항)';
+        final msgText = widget.fromCase != null
+            ? '✨ 보고된 현장 사례를 바탕으로 AI가 시나리오 입력란 및 $docMsg을 즉시 구성하였습니다!'
+            : '✨ AI Function Call 분석 완료: 시나리오 입력란 및 $docMsg 세팅 완료!';
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('✨ AI Function Call 분석 완료: 시나리오 입력란 및 $docMsg 세팅 완료!')),
+          SnackBar(content: Text(msgText)),
         );
       }
     } catch (e) {
@@ -253,7 +268,7 @@ class _ScenarioFormState extends ConsumerState<ScenarioForm> {
                         Expanded(
                           child: Text(
                             widget.fromCase != null
-                                ? '보고 사례 분석 및 AI 자동 작성'
+                                ? '보고 사례 바탕 AI 자동 즉시 분석 진행 중'
                                 : 'AI 분석 기반 시나리오 초안 자동 생성',
                             style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14, color: Color(0xff146b59)),
                           ),
@@ -263,7 +278,7 @@ class _ScenarioFormState extends ConsumerState<ScenarioForm> {
                     const SizedBox(height: 6),
                     Text(
                       widget.fromCase != null
-                          ? '수습생이 보고한 [${widget.fromCase!.authorName}]의 사례 내용(제목/상황)을 바탕으로 AI Function Call이 시나리오 및 연관 내부 매뉴얼을 추천합니다.'
+                          ? '수습생 [${widget.fromCase!.authorName}]의 현장 보고 내용을 바탕으로 AI가 시나리오 입력란(제목, 카테고리, 상황, 필수 대응 조치)과 연관 매뉴얼을 즉시 자동 채워줍니다.'
                           : '작성하신 [상황극 제목]과 [상황 상세 설명]을 바탕으로 AI Function Call이 업무 카테고리, 필수 대응 조치 및 연관 매장 매뉴얼을 자동 분석합니다.',
                       style: const TextStyle(fontSize: 12.5, color: Colors.black87, height: 1.35),
                     ),
@@ -283,7 +298,7 @@ class _ScenarioFormState extends ConsumerState<ScenarioForm> {
                                 child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
                               )
                             : const Icon(Icons.auto_awesome, size: 18),
-                        label: Text(_isAiGenerating ? 'AI Function Call 분석 중...' : 'AI 분석으로 입력란 자동 구성하기'),
+                        label: Text(_isAiGenerating ? 'AI 분석 진행 중...' : '✨ AI 분석으로 입력란 재구성하기'),
                       ),
                     ),
                   ],

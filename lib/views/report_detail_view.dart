@@ -1,8 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../models/practice_report.dart';
-import '../models/roleplay_scenario.dart';
+import '../core/models.dart';
 import '../services/data_service.dart';
 import 'session_setup_view.dart';
 
@@ -33,6 +32,7 @@ class ReportDetailView extends ConsumerWidget {
       (s) => s.id == scenarioId,
       orElse: () => RoleplayScenario(
         id: scenarioId,
+        category: latestReport.category,
         industry: latestReport.industry,
         title: latestReport.scenarioTitle,
         situation: '',
@@ -170,7 +170,7 @@ class ReportDetailView extends ConsumerWidget {
 
   Widget _buildAttemptCard(BuildContext context, WidgetRef ref, DataService dataService, PracticeReport report, int attemptNum) {
     final formattedDate = '${report.dateTime.year}.${report.dateTime.month.toString().padLeft(2, '0')}.${report.dateTime.day.toString().padLeft(2, '0')} ${report.dateTime.hour.toString().padLeft(2, '0')}:${report.dateTime.minute.toString().padLeft(2, '0')}';
-    final bool isUnread = dataService.isReportNew(report.id);
+    final bool isUnread = dataService.isReportNew(report.id.toString());
 
     return Card(
       margin: const EdgeInsets.only(bottom: 16),
@@ -331,7 +331,7 @@ class ReportDetailView extends ConsumerWidget {
               tilePadding: EdgeInsets.zero,
               onExpansionChanged: (expanded) {
                 if (expanded) {
-                  dataService.markReportAsRead(report.id);
+                  dataService.markReportAsRead(report.id.toString());
                 }
               },
               title: Text('대화 내용 전체 보기 (${report.dialogueHistory.length}턴)', style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: Color(0xff146b59))),

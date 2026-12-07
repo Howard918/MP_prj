@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../config/api_config.dart';
+import '../core/config.dart';
 import '../services/auth_service.dart';
 
 class RegisterView extends ConsumerStatefulWidget {

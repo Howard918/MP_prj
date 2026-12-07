@@ -1,19 +1,15 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../config/api_config.dart';
-import '../models/roleplay_scenario.dart';
-import '../models/user_model.dart';
-import '../models/field_case.dart';
-import '../models/practice_report.dart';
+import '../core/config.dart';
+import '../core/models.dart';
+import '../core/ui_helpers.dart';
 import '../services/auth_service.dart';
 import '../services/data_service.dart';
-import '../utils/ui_helpers.dart';
 import 'admin_user_detail_view.dart';
 import 'case_form_view.dart';
 import 'login_view.dart';
 import 'report_detail_view.dart';
-import 'rules_view.dart';
 import 'store_rules_view.dart';
 import 'scenario_form_view.dart';
 import 'session_setup_view.dart';
@@ -51,9 +47,9 @@ class _DashboardState extends ConsumerState<Dashboard> {
 
       if (authService.currentUser != null) {
         await dataService.syncUserNotifications(
-          authService.currentUser!.id,
+          authService.currentUser!.id.toString(),
           isAdmin: authService.isAdmin,
-          userDbId: authService.currentUser!.dbId?.toString(),
+          userDbId: authService.currentUser!.id.toString(),
         );
       }
 
@@ -660,7 +656,7 @@ class _DashboardState extends ConsumerState<Dashboard> {
               children: [
                 Icon(Icons.waving_hand_outlined, size: 30, color: Theme.of(context).colorScheme.onPrimaryContainer),
                 const SizedBox(height: 14),
-                Text('${ApiConfig.appTitle} 실전 훈련 노트', style: Theme.of(context).textTheme.headlineSmall?.copyWith(color: Theme.of(context).colorScheme.onPrimaryContainer)),
+                Text('${ApiConfig.appTitle} 실전 훈련 서비스', style: Theme.of(context).textTheme.headlineSmall?.copyWith(color: Theme.of(context).colorScheme.onPrimaryContainer)),
                 const SizedBox(height: 8),
                 Text('매장 자체 매뉴얼을 기반으로 AI와 함께 실전 상황극을 훈련해 보세요.', style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: Theme.of(context).colorScheme.onPrimaryContainer)),
                 const SizedBox(height: 18),
@@ -875,7 +871,7 @@ class _DashboardState extends ConsumerState<Dashboard> {
       // 3번 탭: 매장 운영규칙 및 법령
       [
         panel('매장 운영규칙', '업종별 자체 매장 규칙과 매뉴얼을 확인하세요.', Icons.storefront_outlined, () => open(const StoreRulesView())),
-        panel('관련 법령 및 지침', '상황극에 연결될 수 있는 관련 법령 정보를 확인하세요.', Icons.gavel_outlined, () => open(const RulesPage())),
+        panel('관련 법령 및 지침', '상황극에 연결될 수 있는 관련 법령 정보를 확인하세요.', Icons.gavel_outlined, () => open(const StoreRulesView())),
         panel('현장 사례 등록', '실제 매장에서 일어난 응대 사례를 등록합니다.', Icons.note_add, () => open(const CaseForm())),
       ],
 
@@ -1060,7 +1056,7 @@ class _DashboardState extends ConsumerState<Dashboard> {
             key: ValueKey('tab_${tab}_refresh_${_refreshKeyCounter}'),
             child: content(
               activePages[tab],
-              refreshKey: _refreshKeyCounter, // 💡 새로고침 시 상단부터 순차대로 좌->우 위젯 연출 전달
+              refreshKey: _refreshKeyCounter,
               onRefresh: () async {
                 try {
                   final authService = ref.read(authServiceProvider);
@@ -1075,7 +1071,7 @@ class _DashboardState extends ConsumerState<Dashboard> {
                   if (mounted) {
                     setState(() {
                       _previousTab = tab;
-                      _refreshKeyCounter++; // 🔥 새로고침 완료 시 즉시 흰색 세척 후 스태거드 순차 애니메이션 발동
+                      _refreshKeyCounter++;
                     });
                   }
                 } catch (e) {
@@ -1108,6 +1104,39 @@ class _DashboardState extends ConsumerState<Dashboard> {
         ),
         floatingActionButtonLocation: FloatingActionButtonLocation.centerFloat,
         floatingActionButton: _buildSearchFABWrapper(tab != 4),
+      ),
+    );
+  }
+
+  Widget panel(String title, String subtitle, IconData icon, VoidCallback onTap) {
+    return Card(
+      margin: const EdgeInsets.only(bottom: 10),
+      child: ListTile(
+        leading: Container(
+          padding: const EdgeInsets.all(8),
+          decoration: BoxDecoration(
+            color: const Color(0xff146b59).withValues(alpha: 0.1),
+            shape: BoxShape.circle,
+          ),
+          child: Icon(icon, color: const Color(0xff146b59)),
+        ),
+        title: Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+        subtitle: Text(subtitle, style: const TextStyle(fontSize: 12, color: Colors.grey)),
+        trailing: const Icon(Icons.chevron_right, size: 20, color: Colors.grey),
+        onTap: onTap,
+      ),
+    );
+  }
+
+  Widget content(dynamic pages, {required int refreshKey, required Future<void> Function() onRefresh}) {
+    List<Widget> pageList = pages is List<Widget> ? pages : [pages as Widget];
+    return RefreshIndicator(
+      color: const Color(0xff146b59),
+      onRefresh: onRefresh,
+      child: ListView(
+        key: ValueKey('list_refresh_$refreshKey'),
+        padding: const EdgeInsets.all(16),
+        children: pageList,
       ),
     );
   }
@@ -1285,7 +1314,7 @@ class _DashboardState extends ConsumerState<Dashboard> {
             Builder(
               builder: (context) {
                 final dataService = ref.watch(dataServiceProvider);
-                final bool isUserUnread = dataService.isTraineeReportNew(user.id);
+                final bool isUserUnread = dataService.isTraineeReportNew(user.id.toString());
 
                 return Card(
                   margin: const EdgeInsets.only(bottom: 12),
@@ -1360,7 +1389,7 @@ class _DashboardState extends ConsumerState<Dashboard> {
                                 side: isUserUnread ? BorderSide(color: Colors.red.shade300, width: 1.5) : null,
                               ),
                               onPressed: () {
-                                dataService.markTraineeReportAsInspected(user.id);
+                                dataService.markTraineeReportAsInspected(user.id.toString());
                                 open(AdminUserDetailView(user: user));
                               },
                               icon: _buildNavIcon(Icons.analytics_outlined, isUserUnread),
@@ -1627,8 +1656,8 @@ class _DashboardState extends ConsumerState<Dashboard> {
       const Text('상황극별 연습 히스토리와 회차별 성과 변화를 비교할 수 있습니다.'),
       const SizedBox(height: 14),
 
-      // 📈 동적 카테고리별 평균 점수 막대 그래프 위젯 (오버플로우 제로 & 카테고리 변동 유동적 대응)
-      if (dataService.practiceReports.isNotEmpty) ...[
+      // 📈 동적 카테고리별 평균 점수 막대 그래프 위젯 (현재 본인 계정의 상황극 결과만 집계)
+      if (dataService.currentUserReports.isNotEmpty) ...[
         CategoryScoreBarChart(dataService: dataService),
         const SizedBox(height: 16),
       ],
@@ -1798,7 +1827,7 @@ class CategoryScoreBarChart extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final Map<String, List<PracticeReport>> categoryReports = {};
-    for (final report in dataService.practiceReports) {
+    for (final report in dataService.currentUserReports) {
       final cat = report.category.trim().isNotEmpty ? report.category.trim() : '고객 서비스';
       categoryReports.putIfAbsent(cat, () => []).add(report);
     }

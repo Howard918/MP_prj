@@ -1,8 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../models/chat_model.dart';
-import '../models/practice_report.dart';
-import '../models/roleplay_scenario.dart';
+import '../core/models.dart';
 import '../services/openai_service.dart';
 import '../services/audio_service.dart';
 import '../services/data_service.dart';
@@ -170,8 +168,8 @@ class ChatViewModel extends ChangeNotifier {
       
       if (_evaluationResult != null && _dataService != null) {
         final report = PracticeReport(
-          id: DateTime.now().millisecondsSinceEpoch.toString(),
-          userId: _dataService?.currentUserId ?? 'user',
+          id: DateTime.now().millisecondsSinceEpoch,
+          userId: int.tryParse(_dataService?.currentUserId ?? '0') ?? 0,
           scenarioId: _currentScenario?.id ?? 'custom',
           scenarioTitle: _currentScenario?.title ?? '상황극 연습',
           category: _currentScenario?.category ?? '고객 서비스',

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import '../models/roleplay_scenario.dart';
+import '../core/models.dart';
 import '../services/auth_service.dart';
 import '../services/data_service.dart';
 import '../viewmodels/chat_viewmodel.dart';

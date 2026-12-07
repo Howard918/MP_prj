@@ -4,18 +4,9 @@
 ===============================================================================
 
 1. 주요 역할:
-   - FastAPI 서비스 애플리케이션 초기화, CORS 미들웨어 구성 및 AP 라우터 연결을 총괄합니다.
-   - 서버 기동(Startup) 이벤트 시 DB 스키마 마이그레이션, PDF 미리보기 사전 캐싱,
+   - 모듈화된 백엔드 서비스 라우터(API, AI, Docs)를 등록하고 FastAPI 앱을 실행합니다.
+   - 서버 시동(Startup) 이벤트 시 DB 스키마 마이그레이션, PDF 미리보기 사전 캐싱,
      기본 시드 데이터(관리자/유저/카테고리/시나리오/법령) 자동 생성을 처리합니다.
-
-2. 서버 시동 및 초기화 처리 단계 (Startup Lifecycle Steps):
-   [FastAPI 서버 구동 시작]
-         │
-         ├─► (1단계) 활성 네트워크 IP 자동 탐색 (get_active_local_ip)
-         ├─► (2단계) Cross-Database 멀티 DB 스키마 자동 마이그레이션 (migrate_db_schema)
-         ├─► (3단계) DOCX 매뉴얼 고해상도 PDF 사전 캐싱 (docs.preload_all_pdf_caches)
-         ├─► (4단계) 재구동 시 고스트 디바이스 세션 세척 (UPDATE users SET current_device_id = NULL)
-         └─► (5단계) 기본 관리자/수습생 계정 및 시나리오/법령/카테고리 초기 시드 데이터 적재
 ===============================================================================
 """
 
@@ -34,19 +25,21 @@ backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if backend_dir not in sys.path:
     sys.path.insert(0, backend_dir)
 
-from app.database import engine, Base, SessionLocal
-from app.models import User, ScenarioModel, ReferenceModel, CategoryModel
-from app.security import get_password_hash
-from app.routers import auth, users, admin, scenarios, cases, ai, docs
+from app.core.database import engine, Base, SessionLocal, User, ScenarioModel, ReferenceModel, CategoryModel
+from app.core.security import get_password_hash
+from app.services.api.api_router import router as api_router
+from app.services.ai.ai_router import router as ai_router
+from app.services.docs.docs_router import router as docs_router
+from app.services.docs.pdf_renderer import preload_all_pdf_caches
 
 # DB 테이블 생성
 Base.metadata.create_all(bind=engine)
 
 # FastAPI 앱 생성
 app = FastAPI(
-    title="첫 근무 노트 - AI 상황극 훈련 앱 API Server",
+    title="KNOW-HOW - AI 상황극 훈련 앱 API Server",
     version="1.0.0",
-    description="Flutter 앱 통신을 위한 FastAPI 백엔드 서버"
+    description="KNOW-HOW Flutter 앱 통신을 위한 FastAPI 백엔드 서버"
 )
 
 # CORS 미들웨어 구성
@@ -58,20 +51,14 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# 라우터 그룹 모듈 등록
-app.include_router(auth.router)
-app.include_router(users.router)
-app.include_router(admin.router)
-app.include_router(scenarios.router)
-app.include_router(cases.router)
-app.include_router(ai.router)
-app.include_router(docs.router)
+# 주요 비즈니스 서비스 라우터 등록
+app.include_router(api_router)
+app.include_router(ai_router)
+app.include_router(docs_router)
 
 
 def get_active_local_ip() -> str:
-    """
-    현재 PC가 연결된 활성 Wi-Fi/AP 네트워크의 실시간 IPv4 주소를 자동 감지합니다.
-    """
+    """현재 PC의 실시간 IPv4 주소 자동 감지"""
     try:
         s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
         s.connect(("8.8.8.8", 80))
@@ -86,9 +73,7 @@ def get_active_local_ip() -> str:
 
 
 def migrate_db_schema():
-    """
-    Cross-Database 스키마 자동 마이그레이션 (SQLite & PostgreSQL 호환)
-    """
+    """Cross-Database 스키마 자동 마이그레이션"""
     db: Session = SessionLocal()
     try:
         inspector = inspect(engine)
@@ -137,14 +122,14 @@ def seed_initial_data():
     active_ip = get_active_local_ip()
 
     print("\n" + "=" * 65)
-    print("🚀 첫 근무 노트 백엔드 API 서버가 활성화되었습니다!")
+    print("🚀 KNOW-HOW 백엔드 API 서버가 활성화되었습니다!")
     print(f"📱 실기기(스마트폰 Wi-Fi/AP) 접속 주소: http://{active_ip}:8000")
     print(f"💻 안드로이드 에뮬레이터 접속 주소:   http://10.0.2.2:8000")
     print(f"🖥️ PC 로컬 웹/데스크톱 접속 주소:      http://localhost:8000")
     print("=" * 65 + "\n")
 
     migrate_db_schema()
-    docs.preload_all_pdf_caches()
+    preload_all_pdf_caches()
 
     db: Session = SessionLocal()
     try:
@@ -246,7 +231,7 @@ def seed_initial_data():
 @app.get("/", tags=["Health"])
 def root():
     return {
-        "message": "첫 근무 노트 AI 상황극 훈련 백엔드 API 서버가 정상 실행 중입니다.",
+        "message": "KNOW-HOW AI 상황극 훈련 백엔드 API 서버가 정상 실행 중입니다.",
         "docs_url": "/docs"
     }
 

@@ -1,31 +1,70 @@
 """
 ===============================================================================
-[모듈 개요] SQLAlchemy ORM 데이터베이스 엔티티 모델 정의 (models.py)
+[코어 인프라 모듈] 데이터베이스 연결, 세션 생성 및 ORM 모델 정의 (database.py)
 ===============================================================================
 
 1. 주요 역할:
-   - 본 모듈은 데이터베이스의 물리 테이블 구조와 매핑되는 ORM 모델 클래스들을 정의합니다.
-   - 사용자, 훈련 리포트, 상황극 시나리오, 현장 사례, 법령/공식 근거, 업무 카테고리 테이블 구조를 포함합니다.
-
-2. 데이터 엔티티 관계 (Entity Relationships):
-   - User 1 : N PracticeReportModel (Cascade 삭제 설정)
-   - ScenarioModel : ReferenceModel (선택적 참조 관계)
+   - SQLAlchemy ORM 커넥션 엔진, 세션 팩토리(SessionLocal) 및 Base 모델 선언을 관리합니다.
+   - PostgreSQL/SQLite DB 연결 및 접속 실패 시 SQLite로의 고가용성 자동 안전 전환(Fallback)을 제공합니다.
+   - User, PracticeReportModel, ScenarioModel, FieldCaseModel, ReferenceModel, CategoryModel ORM 테이블 엔티티를 정의합니다.
 ===============================================================================
 """
 
-from sqlalchemy import Column, Integer, String, Float, JSON, DateTime, Boolean, ForeignKey
-from sqlalchemy.orm import relationship
+from sqlalchemy import create_engine, text, Column, Integer, String, Float, JSON, DateTime, Boolean, ForeignKey
+from sqlalchemy.orm import sessionmaker, declarative_base, relationship
 from datetime import datetime
-from .database import Base
+from .config import settings
 
+# 1. DB 접속 URL 프로토콜 정문화 (PostgreSQL/SQLite 호환)
+db_url = settings.DATABASE_URL
+if db_url:
+    if db_url.startswith("postgres://"):
+        db_url = db_url.replace("postgres://", "postgresql+psycopg2://", 1)
+    elif db_url.startswith("postgresql://") and not db_url.startswith("postgresql+"):
+        db_url = db_url.replace("postgresql://", "postgresql+psycopg2://", 1)
+
+connect_args = {"check_same_thread": False} if "sqlite" in db_url else {}
+
+# 2. DB 커넥션 엔진 생성 및 접속 예외 처리
+try:
+    engine = create_engine(
+        db_url,
+        connect_args=connect_args,
+        pool_pre_ping=True
+    )
+    with engine.connect() as conn:
+        conn.execute(text("SELECT 1"))
+    print(f"Database connected successfully using: {db_url.split('@')[-1] if '@' in db_url else db_url}")
+except Exception as e:
+    print(f"⚠️ DB 접속 실패 ({e}). 기본 SQLite DB(sqlite:///./sql_app.db)로 자동 안전 전환합니다.")
+    db_url = "sqlite:///./sql_app.db"
+    engine = create_engine(
+        db_url,
+        connect_args={"check_same_thread": False}
+    )
+
+SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+Base = declarative_base()
+
+
+def get_db():
+    """FastAPI 의존성 주입(Dependency Injection)용 DB 세션 제너레이터"""
+    db = SessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+
+
+# =============================================================================
+# [SQLAlchemy ORM 테이블 엔티티 정의]
+# =============================================================================
 
 class User(Base):
-    """
-    사용자(수습 알바생 및 매장 관리자) 정보 테이블 엔티티
-    """
+    """사용자(수습 알바생 및 점주/관리자) 테이블"""
     __tablename__ = "users"
 
-    id = Column(Integer, primary_primary=False, primary_key=True, index=True, autoincrement=True)
+    id = Column(Integer, primary_key=True, index=True, autoincrement=True)
     email = Column(String, unique=True, index=True, nullable=False)
     hashed_password = Column(String, nullable=False)
     name = Column(String, nullable=False)
@@ -40,9 +79,7 @@ class User(Base):
 
 
 class PracticeReportModel(Base):
-    """
-    상황극 훈련 수행 결과 및 AI/점주 피드백 리포트 테이블 엔티티
-    """
+    """상황극 훈련 수행 결과 및 피드백 리포트 테이블"""
     __tablename__ = "practice_reports"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
@@ -56,15 +93,13 @@ class PracticeReportModel(Base):
     feedback = Column(String, nullable=False)
     admin_comment = Column(String, nullable=True)
     dialogue_history = Column(JSON, default=list, nullable=False)
-    action_items = Column(JSON, default=list, nullable=True) # 필수 대응 조치별 완수 여부 평가 내역 (JSON)
+    action_items = Column(JSON, default=list, nullable=True)
 
     user = relationship("User", back_populates="reports")
 
 
 class ScenarioModel(Base):
-    """
-    AI 응대 상황극 훈련 시나리오 정보 테이블 엔티티
-    """
+    """훈련 시나리오 테이블"""
     __tablename__ = "scenarios"
 
     id = Column(String, primary_key=True, index=True)
@@ -80,9 +115,7 @@ class ScenarioModel(Base):
 
 
 class FieldCaseModel(Base):
-    """
-    수습생 등록 현장 응대 사례 테이블 엔티티
-    """
+    """수습생 등록 현장 사례 테이블"""
     __tablename__ = "field_cases"
 
     id = Column(String, primary_key=True, index=True)
@@ -99,9 +132,7 @@ class FieldCaseModel(Base):
 
 
 class ReferenceModel(Base):
-    """
-    공식 근거 및 법령 지침 레퍼런스 테이블 엔티티
-    """
+    """공식 근거 및 법령 지침 테이블"""
     __tablename__ = "references"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)
@@ -113,9 +144,7 @@ class ReferenceModel(Base):
 
 
 class CategoryModel(Base):
-    """
-    매장 업무 카테고리 테이블 엔티티
-    """
+    """매장 업무 카테고리 테이블"""
     __tablename__ = "categories"
 
     id = Column(Integer, primary_key=True, index=True, autoincrement=True)

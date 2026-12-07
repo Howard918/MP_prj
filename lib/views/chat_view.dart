@@ -93,34 +93,17 @@ class _ChatViewState extends ConsumerState<ChatView> {
               itemBuilder: (context, index) {
                 final msg = viewModel.messages[index];
                 final isUser = msg.role == 'user';
-                final isPlaying = viewModel.currentlyPlayingText == msg.content;
 
                 return Align(
                   alignment: isUser ? Alignment.centerRight : Alignment.centerLeft,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.center,
-                    children: [
-                      if (!isUser) // AI 메시지 옆 스피커 버튼
-                        IconButton(
-                          icon: Icon(
-                            isPlaying ? Icons.volume_off_rounded : Icons.volume_up_rounded,
-                            color: isPlaying ? Colors.orange : Colors.green,
-                          ),
-                          onPressed: () => ref.read(chatViewModelProvider.notifier).toggleSpeak(msg.content),
-                        ),
-                      Flexible(
-                        child: Container(
-                          margin: const EdgeInsets.symmetric(vertical: 4),
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: isUser ? Colors.green[100] : Colors.grey[200],
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          child: Text(msg.content, style: const TextStyle(fontSize: 16)),
-                        ),
-                      ),
-                    ],
+                  child: Container(
+                    margin: const EdgeInsets.symmetric(vertical: 4),
+                    padding: const EdgeInsets.all(12),
+                    decoration: BoxDecoration(
+                      color: isUser ? Colors.green[100] : Colors.grey[200],
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Text(msg.content, style: const TextStyle(fontSize: 16)),
                   ),
                 );
               },
@@ -139,7 +122,7 @@ class _ChatViewState extends ConsumerState<ChatView> {
               ),
             ),
 
-          // 1. 상황극 종료 후 평가 완료 대기 중이거나 음성 출력 중일 때 표시되는 버튼
+          // 상황극 종료 후 평가 완료 상태 안내 버튼
           if (viewModel.isFinished)
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 6.0),
@@ -168,29 +151,9 @@ class _ChatViewState extends ConsumerState<ChatView> {
                   style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
                 ),
               ),
-            )
-          // 2. 상황극 진행 중 고객 음성이 나올 때 표시되는 "즉시 답변하기" 버튼
-          else if (viewModel.isSpeaking)
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16.0, vertical: 6.0),
-              child: ElevatedButton.icon(
-                onPressed: () {
-                  ref.read(chatViewModelProvider.notifier).stopSpeaking();
-                  _focusNode.requestFocus(); // 키보드 바로 열기
-                },
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.orange.shade600,
-                  foregroundColor: Colors.white,
-                  minimumSize: const Size(double.infinity, 44),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-                  elevation: 2,
-                ),
-                icon: const Icon(Icons.flash_on, size: 20),
-                label: const Text('🗣️ 고객 음성 멈추고 즉시 답변하기', style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold)),
-              ),
             ),
 
-          // 하단 입력부 (표준 텍스트 입력창)
+          // 하단 입력부 (음성 재생 중에도 상시 텍스트 입력 가능, 메시지 전송 시 재생 중인 음성 즉시 중단)
           Container(
             padding: const EdgeInsets.all(16),
             color: Colors.white,
@@ -200,15 +163,13 @@ class _ChatViewState extends ConsumerState<ChatView> {
                   child: TextField(
                     controller: _textController,
                     focusNode: _focusNode,
-                    enabled: !viewModel.isFinished && !viewModel.isLoading && !viewModel.isSpeaking,
-                    decoration: InputDecoration(
-                      hintText: viewModel.isSpeaking
-                          ? '고객 음성이 출력 중입니다...'
-                          : '응대 메시지를 입력하세요...',
-                      border: const OutlineInputBorder(),
+                    enabled: !viewModel.isFinished && !viewModel.isLoading,
+                    decoration: const InputDecoration(
+                      hintText: '응대 메시지를 입력하세요...',
+                      border: OutlineInputBorder(),
                     ),
                     onSubmitted: (text) {
-                      if (text.trim().isNotEmpty) {
+                      if (text.trim().isNotEmpty && !viewModel.isFinished && !viewModel.isLoading) {
                         ref.read(chatViewModelProvider.notifier).sendMessage(text);
                         _textController.clear();
                       }
@@ -218,7 +179,7 @@ class _ChatViewState extends ConsumerState<ChatView> {
                 const SizedBox(width: 8),
                 IconButton(
                   icon: const Icon(Icons.send, color: Colors.green),
-                  onPressed: viewModel.isFinished || viewModel.isLoading || viewModel.isSpeaking
+                  onPressed: viewModel.isFinished || viewModel.isLoading
                       ? null
                       : () {
                           if (_textController.text.trim().isNotEmpty) {

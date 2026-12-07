@@ -5,10 +5,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
-import '../models/user_model.dart';
-import '../models/practice_report.dart';
-import '../config/api_config.dart';
-import '../utils/server_connection_handler.dart';
+import '../core/models.dart';
+import '../core/config.dart';
 import 'data_service.dart';
 
 final authServiceProvider = ChangeNotifierProvider<AuthService>((ref) => AuthService());
@@ -18,8 +16,14 @@ class LoginResult {
   final bool success;
   final String? errorMessage;
   final bool isConflict;
+  final bool isServerHalted;
 
-  LoginResult({required this.success, this.errorMessage, this.isConflict = false});
+  LoginResult({
+    required this.success,
+    this.errorMessage,
+    this.isConflict = false,
+    this.isServerHalted = false,
+  });
 }
 
 /// 회원가입 처리 결과 모델
@@ -147,9 +151,9 @@ class AuthService extends ChangeNotifier {
         currentUser = UserModel.fromJson(userData);
         if (dataService != null) {
           dataService.syncUserNotifications(
-            currentUser!.id,
+            currentUser!.id.toString(),
             isAdmin: currentUser!.isAdmin,
-            userDbId: currentUser!.dbId?.toString(),
+            userDbId: currentUser!.id.toString(),
           );
         }
         notifyListeners();
@@ -246,6 +250,12 @@ class AuthService extends ChangeNotifier {
           success: false,
           errorMessage: '아이디 또는 비밀번호가 올바르지 않습니다.',
         );
+      } else if (response.statusCode == 502 || response.statusCode == 503 || response.statusCode == 504) {
+        return LoginResult(
+          success: false,
+          isServerHalted: true,
+          errorMessage: '서버가 가동/재시동 중이거나 접속이 지연되어 로그인이 일시 정지되었습니다.\n잠시 후 다시 시도해 주세요.',
+        );
       } else {
         return LoginResult(
           success: false,
@@ -256,7 +266,8 @@ class AuthService extends ChangeNotifier {
       debugPrint('FastAPI 백엔드 서버 로그인 통신 실패: $e');
       return LoginResult(
         success: false,
-        errorMessage: '백엔드 서버에 연결할 수 없습니다.\nFastAPI 서버($baseUrl)가 가동 중인지 확인해 주세요.',
+        isServerHalted: true,
+        errorMessage: '서버 가동/재시동 중이거나 접속이 지연되어 로그인이 일시 정지되었습니다.\nFastAPI 백엔드 서버($baseUrl) 가동 후 다시 시도해 주세요.',
       );
     }
   }
@@ -304,18 +315,11 @@ class AuthService extends ChangeNotifier {
   }
 
   bool _isReportForUser(PracticeReport report, UserModel user) {
-    final rUid = report.userId.trim();
-    final dbIdStr = user.dbId?.toString() ?? '';
-    final uId = user.id.trim();
+    final rUid = report.userId.toString();
+    final uId = user.id.toString();
     final uName = user.name.trim();
 
-    if (rUid == dbIdStr || rUid == uId || rUid == uName) {
-      return true;
-    }
-    if ((uId == 'user' || user.dbId == 1) && (rUid == '1' || rUid == 'user' || rUid.isEmpty)) {
-      return true;
-    }
-    if ((uId == 'admin' || user.dbId == 2) && (rUid == '2' || rUid == 'admin')) {
+    if (rUid == uId || rUid == uName) {
       return true;
     }
     return false;
@@ -360,9 +364,8 @@ class AuthService extends ChangeNotifier {
                     .toList();
 
             updatedUsers.add(UserModel(
-              dbId: u.dbId,
               id: u.id,
-              password: u.password,
+              email: u.email,
               name: u.name,
               role: u.role,
               totalSessions: totalCount > 0 ? totalCount : u.totalSessions,

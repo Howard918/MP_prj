@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
-import '../config/api_config.dart';
+import '../core/config.dart';
 import '../services/auth_service.dart';
 import '../services/data_service.dart';
 import 'dashboard_view.dart';
@@ -114,6 +114,7 @@ class _LoginViewState extends ConsumerState<LoginView> with SingleTickerProvider
     if (result.success) {
       setState(() {
         _isDisconnectingOtherDevice = false;
+        errorMessage = null;
       });
       // 💡 기존 기기 해제 완수 확인 후 곧바로 대시보드로 수직 이동!
       Navigator.pushReplacement(
@@ -123,9 +124,16 @@ class _LoginViewState extends ConsumerState<LoginView> with SingleTickerProvider
     } else if (result.isConflict) {
       setState(() {
         _isDisconnectingOtherDevice = false;
+        errorMessage = null;
       });
       // 🔒 다른 기기 로그인 감지 시 강제 로그아웃 확인 팝업 표시
       _showForceLoginDialog(id.trim(), password.trim(), result.errorMessage ?? '다른 기기에서 이미 로그인되어 있습니다.');
+    } else if (result.isServerHalted) {
+      setState(() {
+        _isDisconnectingOtherDevice = false;
+        errorMessage = null; // 💡 평소 로그인 화면에는 레드 에러 문구가 보이지 않도록 제어
+      });
+      _showServerHaltedDialog(result.errorMessage ?? '서버 가동/재시동 중이거나 접속이 지연되어 로그인이 일시 정지되었습니다.\n잠시 후 다시 시도해 주세요.');
     } else {
       setState(() {
         _isDisconnectingOtherDevice = false;
@@ -133,6 +141,34 @@ class _LoginViewState extends ConsumerState<LoginView> with SingleTickerProvider
       });
       _shakeController.forward(from: 0.0);
     }
+  }
+
+  void _showServerHaltedDialog(String haltedMsg) {
+    showDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      builder: (ctx) => AlertDialog(
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        title: const Row(
+          children: [
+            Icon(Icons.pause_circle_filled_rounded, color: Colors.amber, size: 26),
+            SizedBox(width: 8),
+            Text('서버 연결 일시 정지 안내', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 17)),
+          ],
+        ),
+        content: Text(
+          haltedMsg,
+          style: const TextStyle(fontSize: 14, height: 1.4),
+        ),
+        actions: [
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: const Color(0xff146b59)),
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('확인'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _showForceLoginDialog(String id, String password, String conflictMsg) {
@@ -378,28 +414,6 @@ class _LoginViewState extends ConsumerState<LoginView> with SingleTickerProvider
                   style: TextStyle(
                     fontSize: 14,
                     color: Colors.grey,
-                  ),
-                ),
-                const SizedBox(height: 16),
-                // 💡 무료 클라우드 서버 슬립 모드 깨우기 안내 바
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  decoration: BoxDecoration(
-                    color: Colors.amber.shade50,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.amber.shade300),
-                  ),
-                  child: Row(
-                    children: [
-                      const Icon(Icons.info_outline_rounded, color: Colors.amber, size: 20),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          '💡 장기간 미사용 후 첫 접속 시, 무료 클라우드 서버 깨우기로 인해 연결에 최대 1분이 소요될 수 있습니다.',
-                          style: TextStyle(fontSize: 12, color: Colors.amber.shade900, height: 1.35, fontWeight: FontWeight.bold),
-                        ),
-                      ),
-                    ],
                   ),
                 ),
                 const SizedBox(height: 24),

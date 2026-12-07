@@ -1,8 +1,7 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:flutter/foundation.dart';
-import '../models/chat_model.dart';
-import '../models/rag_result.dart';
+import '../core/models.dart';
 
 /// ============================================================================
 /// [클라이언트 AI 서비스] OpenAIService
