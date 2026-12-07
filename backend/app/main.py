@@ -25,6 +25,7 @@ backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if backend_dir not in sys.path:
     sys.path.insert(0, backend_dir)
 
+from app.core.config import settings
 from app.core.database import engine, Base, SessionLocal, User, ScenarioModel, ReferenceModel, CategoryModel
 from app.core.security import get_password_hash
 from app.services.api.api_router import router as api_router
@@ -43,9 +44,13 @@ app = FastAPI(
 )
 
 # CORS 미들웨어 구성
+allowed_origins_list = [o.strip() for o in settings.ALLOWED_ORIGINS.split(",") if o.strip()]
+if not allowed_origins_list:
+    allowed_origins_list = ["*"]
+
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=allowed_origins_list,
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -127,6 +132,9 @@ def seed_initial_data():
     print(f"💻 안드로이드 에뮬레이터 접속 주소:   http://10.0.2.2:8000")
     print(f"🖥️ PC 로컬 웹/데스크톱 접속 주소:      http://localhost:8000")
     print("=" * 65 + "\n")
+
+    if settings.SECRET_KEY == "default_secret_key":
+        print("⚠️ [보안 경고] SECRET_KEY가 기본값('default_secret_key')으로 설정되어 있습니다. 프로덕션 환경에서는 환경변수 SECRET_KEY를 설정하세요.")
 
     migrate_db_schema()
     preload_all_pdf_caches()

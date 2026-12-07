@@ -20,6 +20,7 @@ class Settings(BaseSettings):
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 1440
     DATABASE_URL: str = "sqlite:///./sql_app.db"
     OPENAI_API_KEY: str = ""
+    ALLOWED_ORIGINS: str = "*"
 
     class Config:
         env_file = ".env"
