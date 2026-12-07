@@ -26,8 +26,8 @@ backend_dir = os.path.dirname(os.path.abspath(__file__))
 if backend_dir not in sys.path:
     sys.path.insert(0, backend_dir)
 
-from app.config import settings
-from app.models import Base
+from app.core.config import settings
+from app.core.database import Base
 
 def run_migration(target_db_url=None):
     local_db_path = os.path.join(backend_dir, "sql_app.db")
