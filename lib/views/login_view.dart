@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:http/http.dart' as http;
@@ -489,42 +490,44 @@ class _LoginViewState extends ConsumerState<LoginView> with SingleTickerProvider
                 const SizedBox(height: 12),
 
                 // 🚀 테스트 전용 빠른 로그인 버튼 (수습생 유저 / 점주 관리자)
-                Row(
-                  children: [
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          side: const BorderSide(color: Color(0xff146b59)),
+                if (kDebugMode) ...[
+                  Row(
+                    children: [
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            side: const BorderSide(color: Color(0xff146b59)),
+                          ),
+                          onPressed: () {
+                            idController.text = 'user';
+                            passwordController.text = 'user123';
+                            _performLogin('user', 'user123');
+                          },
+                          icon: const Icon(Icons.person_outline, size: 18, color: Color(0xff146b59)),
+                          label: const Text('유저 테스트 로그인', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xff146b59))),
                         ),
-                        onPressed: () {
-                          idController.text = 'user';
-                          passwordController.text = 'user123';
-                          _performLogin('user', 'user123');
-                        },
-                        icon: const Icon(Icons.person_outline, size: 18, color: Color(0xff146b59)),
-                        label: const Text('유저 테스트 로그인', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xff146b59))),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          padding: const EdgeInsets.symmetric(vertical: 12),
-                          side: const BorderSide(color: Color(0xff146b59)),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: OutlinedButton.icon(
+                          style: OutlinedButton.styleFrom(
+                            padding: const EdgeInsets.symmetric(vertical: 12),
+                            side: const BorderSide(color: Color(0xff146b59)),
+                          ),
+                          onPressed: () {
+                            idController.text = 'admin';
+                            passwordController.text = 'admin123';
+                            _performLogin('admin', 'admin123');
+                          },
+                          icon: const Icon(Icons.admin_panel_settings_outlined, size: 18, color: Color(0xff146b59)),
+                          label: const Text('점주 테스트 로그인', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xff146b59))),
                         ),
-                        onPressed: () {
-                          idController.text = 'admin';
-                          passwordController.text = 'admin123';
-                          _performLogin('admin', 'admin123');
-                        },
-                        icon: const Icon(Icons.admin_panel_settings_outlined, size: 18, color: Color(0xff146b59)),
-                        label: const Text('점주 테스트 로그인', style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: Color(0xff146b59))),
                       ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
+                    ],
+                  ),
+                  const SizedBox(height: 16),
+                ],
 
                 Row(
                   mainAxisAlignment: MainAxisAlignment.center,
